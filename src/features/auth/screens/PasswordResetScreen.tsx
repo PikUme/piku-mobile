@@ -301,7 +301,6 @@ export function PasswordResetScreen() {
 
   return (
     <AuthScreenLayout
-      description="이메일 인증을 완료한 뒤 새 비밀번호를 설정해 주세요."
       footer={
         <View style={styles.footerActions}>
           {message ? (
@@ -391,9 +390,6 @@ export function PasswordResetScreen() {
             }
             leading={<Ionicons color={colors.mutedText} name="mail-outline" size={18} />}
           />
-          <Text style={styles.helpText}>
-            가입한 이메일 주소로 인증코드를 발송합니다.
-          </Text>
         </View>
       ) : step === 2 ? (
         <View style={styles.section}>

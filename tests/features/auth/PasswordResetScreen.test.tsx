@@ -54,6 +54,12 @@ describe('PasswordResetScreen', () => {
     await waitFor(() =>
       expect(screen.getByTestId('password-reset-email-input')).toBeTruthy(),
     );
+    expect(
+      screen.queryByText('이메일 인증을 완료한 뒤 새 비밀번호를 설정해 주세요.'),
+    ).toBeNull();
+    expect(
+      screen.queryByText('가입한 이메일 주소로 인증코드를 발송합니다.'),
+    ).toBeNull();
     expect(screen.getByTestId('password-reset-step-indicator')).toBeTruthy();
     expect(screen.getByTestId('password-reset-step-label-1')).toBeTruthy();
     expect(screen.getByTestId('password-reset-step-label-2')).toBeTruthy();
