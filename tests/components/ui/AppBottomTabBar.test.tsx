@@ -20,13 +20,14 @@ describe('AppBottomTabBar', () => {
     });
   });
 
-  it('renders guest tabs including login', () => {
+  it('renders guest tabs without a duplicated feed tab', () => {
     const screen = render(<AppBottomTabBar />);
 
     expect(screen.getByText('홈')).toBeTruthy();
-    expect(screen.getByText('피드')).toBeTruthy();
     expect(screen.getByText('검색')).toBeTruthy();
     expect(screen.getByText('로그인')).toBeTruthy();
+    expect(screen.queryByText('피드')).toBeNull();
+    expect(screen.queryByTestId('bottom-tab-feed')).toBeNull();
     expect(screen.queryByText('더보기')).toBeNull();
 
     fireEvent.press(screen.getByTestId('bottom-tab-login'));

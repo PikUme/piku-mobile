@@ -80,14 +80,6 @@ export function AppBottomTabBar() {
           testID: 'bottom-tab-home',
         },
         {
-          key: 'feed',
-          label: '피드',
-          icon: isActive('/feed') ? 'compass' : 'compass-outline',
-          isActive: isActive('/feed'),
-          onPress: () => router.push('/feed'),
-          testID: 'bottom-tab-feed',
-        },
-        {
           key: 'search',
           label: '검색',
           icon: isActive('/search') ? 'search' : 'search-outline',
