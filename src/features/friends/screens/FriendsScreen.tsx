@@ -246,7 +246,6 @@ export function FriendsScreen() {
             />
           ) : (
             <EmptyState
-              description="받은 친구 요청이 생기면 이곳에 표시됩니다."
               title="대기 중인 친구 요청이 없습니다."
             />
           )
