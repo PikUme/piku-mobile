@@ -53,7 +53,14 @@ describe('AppBottomTabBar', () => {
     fireEvent.press(screen.getByTestId('bottom-tab-more'));
     expect(screen.getByText('프로필')).toBeTruthy();
     expect(screen.getByText('설정')).toBeTruthy();
-    expect(screen.getByText('문의')).toBeTruthy();
     expect(screen.getByText('로그아웃')).toBeTruthy();
+    expect(
+      screen.queryByText('프로필, 설정, 문의로 이동하거나 로그아웃할 수 있습니다.'),
+    ).toBeNull();
+    expect(screen.queryByText('내 프로필과 월별 기록을 확인합니다.')).toBeNull();
+    expect(screen.queryByText('앱 버전과 권한 상태를 확인합니다.')).toBeNull();
+    expect(screen.queryByText('문의나 개선 의견을 남깁니다.')).toBeNull();
+    expect(screen.queryByText('현재 계정 세션을 종료합니다.')).toBeNull();
+    expect(screen.queryByText('문의')).toBeNull();
   });
 });
