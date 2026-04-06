@@ -26,6 +26,40 @@ import { colors, radius, spacing, typography } from '@/theme';
 const WEEKDAY_KEYS = [0, 1, 2, 3, 4, 5, 6] as const satisfies readonly ReminderWeekday[];
 const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 
+function PeriodPicker({
+  value,
+  onSelect,
+}: {
+  value: '오전' | '오후';
+  onSelect: (nextValue: '오전' | '오후') => void;
+}) {
+  return (
+    <View style={styles.periodPicker}>
+      {(['오전', '오후'] as const).map((period) => {
+        const isActive = value === period;
+
+        return (
+          <Pressable
+            key={period}
+            onPress={() => onSelect(period)}
+            style={styles.periodButton}
+            testID={`reminder-period-${period === '오전' ? 'am' : 'pm'}-button`}>
+            <Text
+              style={[
+                styles.timeActive,
+                styles.periodOptionText,
+                !isActive && styles.periodOptionTextMuted,
+              ]}
+              testID={`reminder-period-${period === '오전' ? 'am' : 'pm'}-label`}>
+              {period}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function TimeColumn({
   previousValue,
   activeValue,
@@ -202,15 +236,20 @@ export function ReminderSettingsScreen() {
 
       <View style={styles.heroSection}>
         <View style={styles.timePickerRow}>
-          <TimeColumn
-            activeStyle={styles.periodText}
-            activeValue={actualTimeParts.period}
-            nextValue={actualTimeParts.nextPeriod}
-            onActivePress={() => setReminder((prev) => createNextTimeState(prev, 'period', 'next'))}
-            onNextPress={() => setReminder((prev) => createNextTimeState(prev, 'period', 'next'))}
-            onPreviousPress={() => setReminder((prev) => createNextTimeState(prev, 'period', 'previous'))}
-            previousValue={actualTimeParts.previousPeriod}
-            testIDPrefix="reminder-period"
+          <PeriodPicker
+            onSelect={(nextPeriod) =>
+              setReminder((prev) => {
+                const isMorning = prev.hour < 12;
+                const wantsMorning = nextPeriod === '오전';
+
+                if (isMorning === wantsMorning) {
+                  return prev;
+                }
+
+                return createNextTimeState(prev, 'period', 'next');
+              })
+            }
+            value={actualTimeParts.period as '오전' | '오후'}
           />
           <TimeColumn
             activeValue={actualTimeParts.hour}
@@ -440,11 +479,21 @@ const styles = StyleSheet.create({
     color: colors.text,
     letterSpacing: -3,
   },
-  periodText: {
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: 0,
-    fontWeight: '500',
+  periodPicker: {
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    minWidth: 96,
+  },
+  periodButton: {
+    minHeight: 78,
+    justifyContent: 'center',
+  },
+  periodOptionText: {
+    letterSpacing: -1,
+  },
+  periodOptionTextMuted: {
+    color: 'rgba(17, 24, 39, 0.12)',
   },
   timeSeparator: {
     fontSize: 72,

@@ -63,4 +63,17 @@ describe('ReminderSettingsScreen', () => {
 
     await waitFor(() => expect(screen.getByText('내일-4월 7일 (화)')).toBeTruthy());
   });
+
+  it('renders only 오전/오후 period options and lets the user switch them', async () => {
+    const screen = renderWithProviders(<ReminderSettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('reminder-period-am-button')).toBeTruthy());
+
+    expect(screen.queryAllByText('오전')).toHaveLength(1);
+    expect(screen.queryAllByText('오후')).toHaveLength(1);
+
+    fireEvent.press(screen.getByTestId('reminder-period-pm-button'));
+
+    await waitFor(() => expect(screen.getByText('오후')).toBeTruthy());
+  });
 });
