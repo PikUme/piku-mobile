@@ -69,11 +69,47 @@ describe('ReminderSettingsScreen', () => {
 
     await waitFor(() => expect(screen.getByTestId('reminder-period-am-button')).toBeTruthy());
 
-    expect(screen.queryAllByText('오전')).toHaveLength(1);
-    expect(screen.queryAllByText('오후')).toHaveLength(1);
+    expect(screen.getByTestId('reminder-period-center-label').props.children).toBe('오전');
+    expect(screen.getByTestId('reminder-period-bottom-label').props.children).toBe('오후');
+    expect(screen.queryByTestId('reminder-period-top-label')).toBeNull();
 
     fireEvent.press(screen.getByTestId('reminder-period-pm-button'));
 
-    await waitFor(() => expect(screen.getByText('오후')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByTestId('reminder-period-center-label').props.children).toBe('오후'),
+    );
+    expect(screen.getByTestId('reminder-period-top-label').props.children).toBe('오전');
+    expect(screen.queryByTestId('reminder-period-bottom-label')).toBeNull();
+  });
+
+  it('uses fixed-width numeric styles for hour and minute columns', async () => {
+    const screen = renderWithProviders(<ReminderSettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('reminder-hour-column')).toBeTruthy());
+
+    expect(screen.getByTestId('reminder-hour-column').props.style).toEqual(
+      expect.objectContaining({
+        minWidth: 84,
+      }),
+    );
+    expect(screen.getByTestId('reminder-minute-column').props.style).toEqual(
+      expect.objectContaining({
+        minWidth: 84,
+      }),
+    );
+    expect(screen.getByTestId('reminder-hour-active-label').props.style).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fontVariant: ['tabular-nums'],
+        }),
+      ]),
+    );
+    expect(screen.getByTestId('reminder-minute-active-label').props.style).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fontVariant: ['tabular-nums'],
+        }),
+      ]),
+    );
   });
 });

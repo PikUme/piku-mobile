@@ -33,29 +33,46 @@ function PeriodPicker({
   value: '오전' | '오후';
   onSelect: (nextValue: '오전' | '오후') => void;
 }) {
+  const slots =
+    value === '오전'
+      ? [
+          { position: 'top', period: null, isActive: false },
+          { position: 'center', period: '오전' as const, isActive: true },
+          { position: 'bottom', period: '오후' as const, isActive: false },
+        ]
+      : [
+          { position: 'top', period: '오전' as const, isActive: false },
+          { position: 'center', period: '오후' as const, isActive: true },
+          { position: 'bottom', period: null, isActive: false },
+        ];
+
   return (
     <View style={styles.periodPicker}>
-      {(['오전', '오후'] as const).map((period) => {
-        const isActive = value === period;
-
-        return (
-          <Pressable
-            key={period}
-            onPress={() => onSelect(period)}
-            style={styles.periodButton}
-            testID={`reminder-period-${period === '오전' ? 'am' : 'pm'}-button`}>
-            <Text
-              style={[
-                styles.timeActive,
-                styles.periodOptionText,
-                !isActive && styles.periodOptionTextMuted,
-              ]}
-              testID={`reminder-period-${period === '오전' ? 'am' : 'pm'}-label`}>
-              {period}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {slots.map((slot) => (
+        <View
+          key={slot.position}
+          style={styles.periodSlot}
+          testID={`reminder-period-${slot.position}-slot`}>
+          {slot.period ? (
+            <Pressable
+              onPress={() => onSelect(slot.period)}
+              style={styles.periodButton}
+              testID={`reminder-period-${slot.period === '오전' ? 'am' : 'pm'}-button`}>
+              <Text
+                style={[
+                  slot.isActive ? styles.timeActive : styles.timeMuted,
+                  styles.periodOptionText,
+                  !slot.isActive && styles.periodOptionTextMuted,
+                ]}
+                testID={`reminder-period-${slot.position}-label`}>
+                {slot.period}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={styles.periodSpacer} />
+          )}
+        </View>
+      ))}
     </View>
   );
 }
@@ -80,12 +97,14 @@ function TimeColumn({
   activeStyle?: object;
 }) {
   return (
-    <View style={styles.timeColumn}>
+    <View style={styles.timeColumn} testID={`${testIDPrefix}-column`}>
       <Pressable onPress={onPreviousPress} testID={`${testIDPrefix}-previous`}>
         <Text style={styles.timeMuted}>{previousValue}</Text>
       </Pressable>
       <Pressable onPress={onActivePress} testID={`${testIDPrefix}-active`}>
-        <Text style={[styles.timeActive, activeStyle]}>{activeValue}</Text>
+        <Text style={[styles.timeActive, activeStyle]} testID={`${testIDPrefix}-active-label`}>
+          {activeValue}
+        </Text>
       </Pressable>
       <Pressable onPress={onNextPress} testID={`${testIDPrefix}-next`}>
         <Text style={styles.timeMuted}>{nextValue}</Text>
@@ -464,13 +483,15 @@ const styles = StyleSheet.create({
   timeColumn: {
     alignItems: 'center',
     gap: spacing.sm,
-    minWidth: 76,
+    minWidth: 84,
   },
   timeMuted: {
     fontSize: 40,
     lineHeight: 46,
     fontWeight: '300',
     color: 'rgba(17, 24, 39, 0.12)',
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
   },
   timeActive: {
     fontSize: 72,
@@ -478,22 +499,32 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     color: colors.text,
     letterSpacing: -3,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
   },
   periodPicker: {
-    alignItems: 'flex-start',
+    alignItems: 'stretch',
     justifyContent: 'center',
     gap: spacing.sm,
     minWidth: 96,
   },
+  periodSlot: {
+    minHeight: 46,
+    justifyContent: 'center',
+  },
   periodButton: {
-    minHeight: 78,
+    minHeight: 46,
     justifyContent: 'center',
   },
   periodOptionText: {
     letterSpacing: -1,
+    textAlign: 'left',
   },
   periodOptionTextMuted: {
     color: 'rgba(17, 24, 39, 0.12)',
+  },
+  periodSpacer: {
+    minHeight: 46,
   },
   timeSeparator: {
     fontSize: 72,
