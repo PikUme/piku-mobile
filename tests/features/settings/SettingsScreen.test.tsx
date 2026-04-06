@@ -83,7 +83,7 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('settings-reminder-card')).toBeTruthy());
     expect(screen.getByText('오전')).toBeTruthy();
     expect(screen.getByText('9:00')).toBeTruthy();
-    expect(screen.getByText('매주 화, 금')).toBeTruthy();
+    expect(screen.getByText('내일-4월 7일 (화)')).toBeTruthy();
 
     fireEvent.press(screen.getByTestId('settings-reminder-card'));
 

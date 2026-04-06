@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import * as ExpoNotifications from 'expo-notifications';
+import { Animated } from 'react-native';
 
 import { ReminderSettingsScreen } from '@/features/settings/screens/ReminderSettingsScreen';
 import { routerMock } from '../../mocks/expo-router';
@@ -32,10 +33,10 @@ describe('ReminderSettingsScreen', () => {
     jest.useRealTimers();
   });
 
-  it('renders the weekly reminder summary and opens the calendar modal', async () => {
+  it('renders the default one-time reminder summary and opens the calendar modal', async () => {
     const screen = renderWithProviders(<ReminderSettingsScreen />);
 
-    await waitFor(() => expect(screen.getByText('매주 화, 금')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('내일-4월 7일 (화)')).toBeTruthy());
     fireEvent.press(screen.getByTestId('reminder-calendar-button'));
 
     await waitFor(() => expect(screen.getByTestId('reminder-calendar-modal')).toBeTruthy());
@@ -47,7 +48,7 @@ describe('ReminderSettingsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('reminder-save-button')).toBeTruthy());
     fireEvent.press(screen.getByTestId('reminder-save-button'));
 
-    await waitFor(() => expect(ExpoNotifications.scheduleNotificationAsync).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(ExpoNotifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/settings'));
   });
 
@@ -64,11 +65,27 @@ describe('ReminderSettingsScreen', () => {
     await waitFor(() => expect(screen.getByText('내일-4월 7일 (화)')).toBeTruthy());
   });
 
+  it('starts weekly selection from the tapped weekday when switching from one-time mode', async () => {
+    const screen = renderWithProviders(<ReminderSettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('reminder-weekday-2')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('reminder-weekday-2'));
+
+    await waitFor(() => expect(screen.getByText('매주 화')).toBeTruthy());
+  });
+
   it('renders only 오전/오후 period options and lets the user switch them', async () => {
     const screen = renderWithProviders(<ReminderSettingsScreen />);
 
     await waitFor(() => expect(screen.getByTestId('reminder-period-am-button')).toBeTruthy());
 
+    expect(screen.getByTestId('reminder-period-center-label').props.style).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fontSize: 48,
+        }),
+      ]),
+    );
     expect(screen.getByTestId('reminder-period-center-label').props.children).toBe('오전');
     expect(screen.getByTestId('reminder-period-bottom-label').props.children).toBe('오후');
     expect(screen.queryByTestId('reminder-period-top-label')).toBeNull();
@@ -80,6 +97,21 @@ describe('ReminderSettingsScreen', () => {
     );
     expect(screen.getByTestId('reminder-period-top-label').props.children).toBe('오전');
     expect(screen.queryByTestId('reminder-period-bottom-label')).toBeNull();
+  });
+
+  it('animates when period or time selection changes', async () => {
+    const timingSpy = jest.spyOn(Animated, 'timing');
+    const screen = renderWithProviders(<ReminderSettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('reminder-period-am-button')).toBeTruthy());
+    timingSpy.mockClear();
+
+    fireEvent.press(screen.getByTestId('reminder-period-pm-button'));
+    fireEvent.press(screen.getByTestId('reminder-hour-next'));
+    fireEvent.press(screen.getByTestId('reminder-minute-next'));
+
+    expect(timingSpy).toHaveBeenCalled();
+    timingSpy.mockRestore();
   });
 
   it('uses fixed-width numeric styles for hour and minute columns', async () => {

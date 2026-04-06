@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppHeader } from '@/components/ui/AppHeader';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
@@ -29,9 +29,11 @@ const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'] as cons
 function PeriodPicker({
   value,
   onSelect,
+  animationValue,
 }: {
   value: '오전' | '오후';
   onSelect: (nextValue: '오전' | '오후') => void;
+  animationValue: Animated.Value;
 }) {
   const slots =
     value === '오전'
@@ -58,15 +60,18 @@ function PeriodPicker({
               onPress={() => onSelect(slot.period)}
               style={styles.periodButton}
               testID={`reminder-period-${slot.period === '오전' ? 'am' : 'pm'}-button`}>
-              <Text
-                style={[
-                  slot.isActive ? styles.timeActive : styles.timeMuted,
-                  styles.periodOptionText,
-                  !slot.isActive && styles.periodOptionTextMuted,
-                ]}
-                testID={`reminder-period-${slot.position}-label`}>
-                {slot.period}
-              </Text>
+              <Animated.View
+                style={slot.isActive ? getSelectionAnimationStyle(animationValue) : undefined}>
+                <Text
+                  style={[
+                    slot.isActive ? styles.periodActiveText : styles.periodInactiveText,
+                    styles.periodOptionText,
+                    !slot.isActive && styles.periodOptionTextMuted,
+                  ]}
+                  testID={`reminder-period-${slot.position}-label`}>
+                  {slot.period}
+                </Text>
+              </Animated.View>
             </Pressable>
           ) : (
             <View style={styles.periodSpacer} />
@@ -86,6 +91,7 @@ function TimeColumn({
   onNextPress,
   testIDPrefix,
   activeStyle,
+  animationValue,
 }: {
   previousValue: string;
   activeValue: string;
@@ -95,6 +101,7 @@ function TimeColumn({
   onNextPress: () => void;
   testIDPrefix: string;
   activeStyle?: object;
+  animationValue: Animated.Value;
 }) {
   return (
     <View style={styles.timeColumn} testID={`${testIDPrefix}-column`}>
@@ -102,15 +109,43 @@ function TimeColumn({
         <Text style={styles.timeMuted}>{previousValue}</Text>
       </Pressable>
       <Pressable onPress={onActivePress} testID={`${testIDPrefix}-active`}>
-        <Text style={[styles.timeActive, activeStyle]} testID={`${testIDPrefix}-active-label`}>
-          {activeValue}
-        </Text>
+        <Animated.View style={getSelectionAnimationStyle(animationValue)}>
+          <Text style={[styles.timeActive, activeStyle]} testID={`${testIDPrefix}-active-label`}>
+            {activeValue}
+          </Text>
+        </Animated.View>
       </Pressable>
       <Pressable onPress={onNextPress} testID={`${testIDPrefix}-next`}>
         <Text style={styles.timeMuted}>{nextValue}</Text>
       </Pressable>
     </View>
   );
+}
+
+function runSelectionAnimation(value: Animated.Value) {
+  value.setValue(0);
+  Animated.timing(value, {
+    toValue: 1,
+    duration: 170,
+    useNativeDriver: true,
+  }).start();
+}
+
+function getSelectionAnimationStyle(value: Animated.Value) {
+  return {
+    opacity: value.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.75, 1],
+    }),
+    transform: [
+      {
+        scale: value.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0.96, 1],
+        }),
+      },
+    ],
+  };
 }
 
 export function ReminderSettingsScreen() {
@@ -121,6 +156,9 @@ export function ReminderSettingsScreen() {
   const [isCalendarVisible, setIsCalendarVisible] = useState(false);
   const [calendarDateKey, setCalendarDateKey] = useState<string | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(new Date());
+  const periodAnimation = useRef(new Animated.Value(1)).current;
+  const hourAnimation = useRef(new Animated.Value(1)).current;
+  const minuteAnimation = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     let isMounted = true;
@@ -158,6 +196,18 @@ export function ReminderSettingsScreen() {
 
   const currentSummary = useMemo(() => formatReminderSummary(reminder), [reminder]);
 
+  useEffect(() => {
+    runSelectionAnimation(periodAnimation);
+  }, [actualTimeParts.period, periodAnimation]);
+
+  useEffect(() => {
+    runSelectionAnimation(hourAnimation);
+  }, [actualTimeParts.hour, hourAnimation]);
+
+  useEffect(() => {
+    runSelectionAnimation(minuteAnimation);
+  }, [actualTimeParts.minute, minuteAnimation]);
+
   const handleBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -168,6 +218,14 @@ export function ReminderSettingsScreen() {
 
   const toggleWeekday = (weekday: ReminderWeekday) => {
     setReminder((prev) => {
+      if (prev.mode !== 'weekly') {
+        return {
+          ...prev,
+          mode: 'weekly',
+          weekdays: [weekday],
+        };
+      }
+
       const isSelected = prev.weekdays.includes(weekday);
       const nextWeekdays = isSelected
         ? prev.weekdays.filter((item) => item !== weekday)
@@ -256,6 +314,7 @@ export function ReminderSettingsScreen() {
       <View style={styles.heroSection}>
         <View style={styles.timePickerRow}>
           <PeriodPicker
+            animationValue={periodAnimation}
             onSelect={(nextPeriod) =>
               setReminder((prev) => {
                 const isMorning = prev.hour < 12;
@@ -272,6 +331,7 @@ export function ReminderSettingsScreen() {
           />
           <TimeColumn
             activeValue={actualTimeParts.hour}
+            animationValue={hourAnimation}
             nextValue={actualTimeParts.nextHour}
             onActivePress={() => setReminder((prev) => createNextTimeState(prev, 'hour', 'next'))}
             onNextPress={() => setReminder((prev) => createNextTimeState(prev, 'hour', 'next'))}
@@ -282,6 +342,7 @@ export function ReminderSettingsScreen() {
           <Text style={styles.timeSeparator}>:</Text>
           <TimeColumn
             activeValue={actualTimeParts.minute}
+            animationValue={minuteAnimation}
             nextValue={actualTimeParts.nextMinute}
             onActivePress={() => setReminder((prev) => createNextTimeState(prev, 'minute', 'next'))}
             onNextPress={() => setReminder((prev) => createNextTimeState(prev, 'minute', 'next'))}
@@ -515,6 +576,18 @@ const styles = StyleSheet.create({
   periodButton: {
     minHeight: 46,
     justifyContent: 'center',
+  },
+  periodActiveText: {
+    fontSize: 48,
+    lineHeight: 54,
+    fontWeight: '400',
+    color: colors.text,
+  },
+  periodInactiveText: {
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: '300',
+    color: 'rgba(17, 24, 39, 0.12)',
   },
   periodOptionText: {
     letterSpacing: -1,

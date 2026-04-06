@@ -27,8 +27,11 @@ describe('reminder domain', () => {
     (Notifications.cancelScheduledNotificationAsync as jest.Mock).mockClear();
   });
 
-  it('formats the default weekly reminder summary as 매주 화, 금', () => {
-    expect(formatReminderSummary(DEFAULT_REMINDER_CONFIG)).toBe('매주 화, 금');
+  it('formats the default reminder summary as tomorrow one-time reminder', () => {
+    expect(DEFAULT_REMINDER_CONFIG.mode).toBe('one_time');
+    expect(formatReminderSummary(DEFAULT_REMINDER_CONFIG, new Date(2026, 3, 6, 12, 0, 0))).toBe(
+      '내일-4월 7일 (화)',
+    );
     expect(formatReminderTime(DEFAULT_REMINDER_CONFIG.hour, DEFAULT_REMINDER_CONFIG.minute)).toBe(
       '오전 9:00',
     );
@@ -37,6 +40,7 @@ describe('reminder domain', () => {
   it('formats all weekdays as 매일', () => {
     const config: ReminderConfig = {
       ...DEFAULT_REMINDER_CONFIG,
+      mode: 'weekly',
       weekdays: [0, 1, 2, 3, 4, 5, 6],
     };
 
@@ -57,7 +61,11 @@ describe('reminder domain', () => {
   });
 
   it('builds weekly Expo requests for selected weekdays only', () => {
-    const requests = createReminderScheduleRequests(DEFAULT_REMINDER_CONFIG);
+    const requests = createReminderScheduleRequests({
+      ...DEFAULT_REMINDER_CONFIG,
+      mode: 'weekly',
+      weekdays: [2, 5],
+    });
 
     expect(requests).toHaveLength(2);
     expect(requests[0]?.trigger).toMatchObject({
@@ -92,5 +100,13 @@ describe('reminder domain', () => {
     expect(config.date).toBe('2026-04-07');
     expect(config.scheduleIds).toEqual([]);
     expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith('schedule-1');
+  });
+
+  it('returns a tomorrow one-time reminder when no saved config exists', async () => {
+    const config = await getReminderConfig(new Date(2026, 3, 6, 12, 0, 0));
+
+    expect(config.mode).toBe('one_time');
+    expect(config.date).toBe('2026-04-07');
+    expect(config.enabled).toBe(false);
   });
 });

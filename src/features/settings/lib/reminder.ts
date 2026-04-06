@@ -33,7 +33,7 @@ export const DEFAULT_REMINDER_CONFIG: DiaryReminderConfig = {
   enabled: false,
   hour: 9,
   minute: 0,
-  mode: 'weekly',
+  mode: 'one_time',
   weekdays: [2, 5],
   date: null,
   skipHolidays: false,
@@ -125,14 +125,15 @@ export function formatReminderTime(hour: number, minute: number) {
 }
 
 export function formatReminderSummary(config: DiaryReminderConfig, now = new Date()) {
-  if (config.mode === 'one_time' && config.date) {
-    const parsedDate = parseDateKey(config.date);
-    if (!parsedDate) {
+  if (config.mode === 'one_time') {
+    const parsedDate = config.date ? parseDateKey(config.date) : null;
+    const fallbackDate = parsedDate ?? parseDateKey(getDefaultOneTimeDateKey(now));
+    if (!fallbackDate) {
       return '날짜 선택';
     }
 
-    const prefix = getRelativePrefix(parsedDate, now);
-    const label = getDateLabel(parsedDate);
+    const prefix = getRelativePrefix(fallbackDate, now);
+    const label = getDateLabel(fallbackDate);
     return prefix ? `${prefix}-${label}` : label;
   }
 
@@ -241,7 +242,10 @@ async function persistReminderConfig(config: DiaryReminderConfig) {
 export async function getReminderConfig(now = new Date()): Promise<DiaryReminderConfig> {
   const rawValue = await SecureStore.getItemAsync(REMINDER_STORAGE_KEY);
   if (!rawValue) {
-    return DEFAULT_REMINDER_CONFIG;
+    return {
+      ...DEFAULT_REMINDER_CONFIG,
+      date: getDefaultOneTimeDateKey(now),
+    };
   }
 
   try {
@@ -267,25 +271,32 @@ export async function getReminderConfig(now = new Date()): Promise<DiaryReminder
 
 export async function saveReminderConfig(config: DiaryReminderConfig) {
   const normalizedConfig = normalizeReminderConfig(config);
+  const resolvedConfig =
+    normalizedConfig.mode === 'one_time' && !normalizedConfig.date
+      ? {
+          ...normalizedConfig,
+          date: getDefaultOneTimeDateKey(),
+        }
+      : normalizedConfig;
   const currentConfig = await getReminderConfig();
   await cancelReminderSchedules(currentConfig.scheduleIds);
 
-  if (!normalizedConfig.enabled) {
+  if (!resolvedConfig.enabled) {
     const disabledConfig = {
-      ...normalizedConfig,
+      ...resolvedConfig,
       scheduleIds: [],
     } satisfies DiaryReminderConfig;
     await persistReminderConfig(disabledConfig);
     return disabledConfig;
   }
 
-  const requests = createReminderScheduleRequests(normalizedConfig);
+  const requests = createReminderScheduleRequests(resolvedConfig);
   const scheduleIds = await Promise.all(
     requests.map(async (request) => Notifications.scheduleNotificationAsync(request)),
   );
 
   const persistedConfig = {
-    ...normalizedConfig,
+    ...resolvedConfig,
     scheduleIds,
   } satisfies DiaryReminderConfig;
 
