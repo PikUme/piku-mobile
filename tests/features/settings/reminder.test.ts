@@ -18,6 +18,7 @@ import {
   formatReminderSummary,
   formatReminderTime,
   getReminderConfig,
+  saveReminderConfig,
   type ReminderConfig,
 } from '@/features/settings/lib/reminder';
 
@@ -108,5 +109,24 @@ describe('reminder domain', () => {
     expect(config.mode).toBe('one_time');
     expect(config.date).toBe('2026-04-07');
     expect(config.enabled).toBe(false);
+  });
+
+  it('rejects one-time reminders scheduled in the past', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 3, 7, 13, 0, 0));
+    try {
+      await expect(
+        saveReminderConfig({
+          ...DEFAULT_REMINDER_CONFIG,
+          enabled: true,
+          mode: 'one_time',
+          date: '2026-04-07',
+          hour: 9,
+          minute: 0,
+        }),
+      ).rejects.toThrow('지나간 시간은 설정할 수 없습니다. 미래 시점을 선택해주세요.');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

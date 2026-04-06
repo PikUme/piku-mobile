@@ -82,7 +82,7 @@ describe('ReminderSettingsScreen', () => {
     expect(screen.getByTestId('reminder-period-center-label').props.style).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          fontSize: 48,
+          fontSize: 34,
         }),
       ]),
     );

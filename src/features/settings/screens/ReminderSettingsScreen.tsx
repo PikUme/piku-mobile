@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppHeader } from '@/components/ui/AppHeader';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
@@ -126,7 +126,8 @@ function runSelectionAnimation(value: Animated.Value) {
   value.setValue(0);
   Animated.timing(value, {
     toValue: 1,
-    duration: 170,
+    duration: 280,
+    easing: Easing.out(Easing.cubic),
     useNativeDriver: true,
   }).start();
 }
@@ -135,13 +136,19 @@ function getSelectionAnimationStyle(value: Animated.Value) {
   return {
     opacity: value.interpolate({
       inputRange: [0, 1],
-      outputRange: [0.75, 1],
+      outputRange: [0.96, 1],
     }),
     transform: [
       {
+        translateY: value.interpolate({
+          inputRange: [0, 1],
+          outputRange: [2, 0],
+        }),
+      },
+      {
         scale: value.interpolate({
           inputRange: [0, 1],
-          outputRange: [0.96, 1],
+          outputRange: [0.996, 1],
         }),
       },
     ],
@@ -570,22 +577,22 @@ const styles = StyleSheet.create({
     minWidth: 96,
   },
   periodSlot: {
-    minHeight: 46,
+    minHeight: 38,
     justifyContent: 'center',
   },
   periodButton: {
-    minHeight: 46,
+    minHeight: 38,
     justifyContent: 'center',
   },
   periodActiveText: {
-    fontSize: 48,
-    lineHeight: 54,
+    fontSize: 34,
+    lineHeight: 40,
     fontWeight: '400',
     color: colors.text,
   },
   periodInactiveText: {
-    fontSize: 34,
-    lineHeight: 40,
+    fontSize: 20,
+    lineHeight: 26,
     fontWeight: '300',
     color: 'rgba(17, 24, 39, 0.12)',
   },
@@ -597,7 +604,7 @@ const styles = StyleSheet.create({
     color: 'rgba(17, 24, 39, 0.12)',
   },
   periodSpacer: {
-    minHeight: 46,
+    minHeight: 38,
   },
   timeSeparator: {
     fontSize: 72,
@@ -694,8 +701,8 @@ const styles = StyleSheet.create({
     color: '#94a3b8',
   },
   toggle: {
-    width: 58,
-    height: 32,
+    width: 46,
+    height: 24,
     borderRadius: radius.pill,
     backgroundColor: '#d1d5db',
     justifyContent: 'center',
@@ -705,8 +712,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#8ab7ea',
   },
   toggleThumb: {
-    width: 26,
-    height: 26,
+    width: 18,
+    height: 18,
     borderRadius: radius.pill,
     backgroundColor: colors.white,
   },

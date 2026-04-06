@@ -1,12 +1,17 @@
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import * as ExpoNotifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
+import { Linking } from 'react-native';
 
 import { SettingsScreen } from '@/features/settings/screens/SettingsScreen';
+import * as reminder from '@/features/settings/lib/reminder';
 import * as authApi from '@/lib/api/auth';
 import * as feedback from '@/lib/ui/feedback';
+import * as push from '@/lib/push/notifications';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
+import { colors } from '@/theme';
 import { routerMock } from '../../mocks/expo-router';
 import { renderWithProviders } from '../../test-utils/renderWithProviders';
 
@@ -35,6 +40,7 @@ jest.mock('expo-notifications', () => ({
 
 describe('SettingsScreen', () => {
   beforeEach(() => {
+    (SecureStore as typeof SecureStore & { __reset: () => void }).__reset();
     routerMock.replace.mockClear();
     routerMock.push.mockClear();
     routerMock.back.mockClear();
@@ -83,11 +89,99 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('settings-reminder-card')).toBeTruthy());
     expect(screen.getByText('오전')).toBeTruthy();
     expect(screen.getByText('9:00')).toBeTruthy();
-    expect(screen.getByText('내일-4월 7일 (화)')).toBeTruthy();
+    expect(screen.getByTestId('settings-reminder-summary').props.children).toMatch(/^내일-/);
+    expect(screen.getByTestId('settings-reminder-time-value')).toHaveStyle({ color: '#8b9098' });
+    expect(screen.getByTestId('settings-reminder-summary')).toHaveStyle({ color: '#8b9098' });
 
     fireEvent.press(screen.getByTestId('settings-reminder-card'));
 
     expect(routerMock.push).toHaveBeenCalledWith('/settings/reminder');
+  });
+
+  it('opens reminder settings when pressing the reminder summary area', async () => {
+    const screen = renderWithProviders(<SettingsScreen />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-reminder-summary').props.children).toMatch(/^내일-/),
+    );
+    fireEvent.press(screen.getByTestId('settings-reminder-summary'));
+
+    expect(routerMock.push).toHaveBeenCalledWith('/settings/reminder');
+  });
+
+  it('toggles the reminder switch without navigating', async () => {
+    jest
+      .spyOn(push, 'requestPushPermission')
+      .mockImplementation(async () => 'granted' as ExpoNotifications.PermissionStatus);
+
+    const screen = renderWithProviders(<SettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('settings-reminder-toggle')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('settings-reminder-toggle'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-reminder-toggle').props.accessibilityState).toEqual({
+        checked: true,
+      }),
+    );
+    expect(screen.getByTestId('settings-reminder-time-value')).toHaveStyle({ color: colors.text });
+    expect(screen.getByTestId('settings-reminder-summary')).toHaveStyle({ color: colors.text });
+    expect(routerMock.push).not.toHaveBeenCalledWith('/settings/reminder');
+  });
+
+  it('offers app settings when enabling the reminder without notification permission', async () => {
+    jest
+      .spyOn(push, 'requestPushPermission')
+      .mockImplementation(async () => 'denied' as ExpoNotifications.PermissionStatus);
+    const openSettingsSpy = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+    jest.spyOn(feedback, 'showConfirm').mockImplementation(
+      (_title, _message, onConfirm) => {
+        onConfirm();
+      },
+    );
+
+    const screen = renderWithProviders(<SettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('settings-reminder-toggle')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('settings-reminder-toggle'));
+
+    await waitFor(() =>
+      expect(feedback.showConfirm).toHaveBeenCalledWith(
+        '알림 권한 필요',
+        '리마인더를 사용하려면 설정 앱에서 알림 권한을 허용해주세요.',
+        expect.any(Function),
+      ),
+    );
+    expect(openSettingsSpy).toHaveBeenCalled();
+    expect(screen.getByTestId('settings-reminder-toggle').props.accessibilityState).toEqual({
+      checked: false,
+    });
+    expect(routerMock.push).not.toHaveBeenCalledWith('/settings/reminder');
+  });
+
+  it('shows an alert instead of crashing when the reminder time is already in the past', async () => {
+    jest
+      .spyOn(push, 'requestPushPermission')
+      .mockImplementation(async () => 'granted' as ExpoNotifications.PermissionStatus);
+    jest
+      .spyOn(reminder, 'saveReminderConfig')
+      .mockRejectedValue(new Error('지나간 시간은 설정할 수 없습니다. 미래 시점을 선택해주세요.'));
+    const alertSpy = jest.spyOn(feedback, 'showAlert').mockImplementation(() => undefined);
+
+    const screen = renderWithProviders(<SettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('settings-reminder-toggle')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('settings-reminder-toggle'));
+
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        '리마인더 설정 실패',
+        '지나간 시간은 설정할 수 없습니다. 미래 시점을 선택해주세요.',
+      ),
+    );
+    expect(screen.getByTestId('settings-reminder-toggle').props.accessibilityState).toEqual({
+      checked: false,
+    });
   });
 
   it('logs out, clears unread count, and returns to home', async () => {

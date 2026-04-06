@@ -227,6 +227,29 @@ export function createReminderScheduleRequests(config: DiaryReminderConfig) {
   })) satisfies Notifications.NotificationRequestInput[];
 }
 
+export function getOneTimeReminderDateTime(
+  config: Pick<DiaryReminderConfig, 'mode' | 'date' | 'hour' | 'minute'>,
+) {
+  if (config.mode !== 'one_time' || !config.date) {
+    return null;
+  }
+
+  const parsedDate = parseDateKey(config.date);
+  if (!parsedDate) {
+    return null;
+  }
+
+  return new Date(
+    parsedDate.getFullYear(),
+    parsedDate.getMonth(),
+    parsedDate.getDate(),
+    config.hour,
+    config.minute,
+    0,
+    0,
+  );
+}
+
 export async function cancelReminderSchedules(scheduleIds: string[]) {
   await Promise.allSettled(
     scheduleIds.map(async (scheduleId) => {
@@ -278,6 +301,12 @@ export async function saveReminderConfig(config: DiaryReminderConfig) {
           date: getDefaultOneTimeDateKey(),
         }
       : normalizedConfig;
+
+  const oneTimeDateTime = getOneTimeReminderDateTime(resolvedConfig);
+  if (oneTimeDateTime && oneTimeDateTime.getTime() <= Date.now()) {
+    throw new Error('지나간 시간은 설정할 수 없습니다. 미래 시점을 선택해주세요.');
+  }
+
   const currentConfig = await getReminderConfig();
   await cancelReminderSchedules(currentConfig.scheduleIds);
 

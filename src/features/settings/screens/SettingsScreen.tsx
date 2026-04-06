@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { type Href, useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppButton } from '@/components/ui/AppButton';
 import { AppHeader } from '@/components/ui/AppHeader';
@@ -19,7 +19,7 @@ import {
 } from '@/features/settings/lib/reminder';
 import { logout as requestLogout } from '@/lib/api/auth';
 import { requestPushPermission } from '@/lib/push/notifications';
-import { showConfirm } from '@/lib/ui/feedback';
+import { showAlert, showConfirm } from '@/lib/ui/feedback';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -101,27 +101,40 @@ function ReminderCard({
         onPress={onOpen}
         style={({ pressed }) => [styles.reminderPressable, pressed && styles.pressed]}
         testID={testID}>
-        <View style={styles.reminderTime}>
-          <Text style={styles.reminderTimePeriod}>{timeLabel.split(' ')[0]}</Text>
-          <Text style={styles.reminderTimeValue}>{timeLabel.split(' ')[1]}</Text>
+        <View style={styles.reminderContent}>
+          <View style={styles.reminderTime}>
+            <Text
+              style={[styles.reminderTimePeriod, enabled ? styles.reminderTextEnabled : styles.reminderTextDisabled]}
+              testID="settings-reminder-time-period">
+              {timeLabel.split(' ')[0]}
+            </Text>
+            <Text
+              style={[styles.reminderTimeValue, enabled ? styles.reminderTextEnabled : styles.reminderTextDisabled]}
+              testID="settings-reminder-time-value">
+              {timeLabel.split(' ')[1]}
+            </Text>
+          </View>
+          <Text
+            style={[styles.reminderSummary, enabled ? styles.reminderTextEnabled : styles.reminderTextDisabled]}
+            testID="settings-reminder-summary">
+            {summaryLabel}
+          </Text>
         </View>
       </Pressable>
-      <View style={styles.reminderSide}>
-        <Text style={styles.reminderSummary}>{summaryLabel}</Text>
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: enabled }}
-          onPress={onToggle}
-          style={[styles.reminderToggle, enabled && styles.reminderToggleOn]}
-          testID="settings-reminder-toggle">
-          <View
-            style={[
-              styles.reminderToggleThumb,
-              enabled && styles.reminderToggleThumbOn,
-            ]}
-          />
-        </Pressable>
-      </View>
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityState={{ checked: enabled }}
+        hitSlop={12}
+        onPress={onToggle}
+        style={[styles.reminderToggle, enabled && styles.reminderToggleOn]}
+        testID="settings-reminder-toggle">
+        <View
+          style={[
+            styles.reminderToggleThumb,
+            enabled && styles.reminderToggleThumbOn,
+          ]}
+        />
+      </Pressable>
     </View>
   );
 }
@@ -208,7 +221,15 @@ export function SettingsScreen() {
       try {
         if (!reminderConfig.enabled) {
           const permission = await requestPushPermission();
+          setPermissionStatus(permission);
           if (permission !== 'granted') {
+            showConfirm(
+              '알림 권한 필요',
+              '리마인더를 사용하려면 설정 앱에서 알림 권한을 허용해주세요.',
+              () => {
+                void Linking.openSettings();
+              },
+            );
             return;
           }
         }
@@ -218,6 +239,11 @@ export function SettingsScreen() {
           enabled: !reminderConfig.enabled,
         });
         setReminderConfig(savedConfig);
+      } catch (error) {
+        showAlert(
+          '리마인더 설정 실패',
+          error instanceof Error ? error.message : '리마인더를 저장하지 못했습니다.',
+        );
       } finally {
         setIsReminderUpdating(false);
       }
@@ -341,10 +367,12 @@ const styles = StyleSheet.create({
     marginTop: 'auto',
   },
   reminderCard: {
-    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.xl,
     backgroundColor: colors.surface,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -353,36 +381,41 @@ const styles = StyleSheet.create({
   reminderPressable: {
     flex: 1,
   },
+  reminderContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.lg,
+  },
   reminderTime: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: spacing.sm,
   },
   reminderTimePeriod: {
-    fontSize: 24,
-    lineHeight: 28,
+    fontSize: 20,
+    lineHeight: 24,
     fontWeight: '400',
-    color: '#7f848b',
   },
   reminderTimeValue: {
-    fontSize: 34,
-    lineHeight: 38,
+    fontSize: 28,
+    lineHeight: 32,
     fontWeight: '300',
-    color: '#8b9098',
     letterSpacing: -1,
   },
-  reminderSide: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
   reminderSummary: {
-    ...typography.bodyStrong,
+    ...typography.body,
+    flexShrink: 0,
+  },
+  reminderTextEnabled: {
+    color: colors.text,
+  },
+  reminderTextDisabled: {
     color: '#8b9098',
   },
   reminderToggle: {
-    width: 58,
-    height: 32,
+    width: 46,
+    height: 24,
     borderRadius: radius.pill,
     backgroundColor: '#d1d5db',
     justifyContent: 'center',
@@ -392,8 +425,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#8ab7ea',
   },
   reminderToggleThumb: {
-    width: 26,
-    height: 26,
+    width: 18,
+    height: 18,
     borderRadius: radius.pill,
     backgroundColor: colors.white,
   },
