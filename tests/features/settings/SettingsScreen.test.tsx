@@ -14,9 +14,23 @@ jest.mock('expo-constants', () => ({
   expoConfig: { version: '0.1.0' },
   nativeAppVersion: '0.1.0',
 }));
+jest.mock('@react-navigation/native', () => ({
+  useFocusEffect: (callback: () => void | (() => void)) => {
+    callback();
+  },
+}));
 
 jest.mock('expo-notifications', () => ({
+  setNotificationHandler: jest.fn(),
   getPermissionsAsync: jest.fn(),
+  requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  scheduleNotificationAsync: jest.fn(async () => 'schedule-1'),
+  cancelScheduledNotificationAsync: jest.fn(async () => undefined),
+  SchedulableTriggerInputTypes: {
+    WEEKLY: 'weekly',
+    DAILY: 'daily',
+    DATE: 'date',
+  },
 }));
 
 describe('SettingsScreen', () => {
@@ -61,6 +75,19 @@ describe('SettingsScreen', () => {
     fireEvent.press(screen.getByTestId('settings-feedback-row'));
 
     expect(routerMock.push).toHaveBeenCalledWith('/feedback');
+  });
+
+  it('renders the diary reminder card and opens the reminder settings screen', async () => {
+    const screen = renderWithProviders(<SettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('settings-reminder-card')).toBeTruthy());
+    expect(screen.getByText('오전')).toBeTruthy();
+    expect(screen.getByText('9:00')).toBeTruthy();
+    expect(screen.getByText('매주 화, 금')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('settings-reminder-card'));
+
+    expect(routerMock.push).toHaveBeenCalledWith('/settings/reminder');
   });
 
   it('logs out, clears unread count, and returns to home', async () => {

@@ -1,19 +1,30 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppButton } from '@/components/ui/AppButton';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
+import {
+  DEFAULT_REMINDER_CONFIG,
+  formatReminderSummary,
+  formatReminderTime,
+  getReminderConfig,
+  saveReminderConfig,
+} from '@/features/settings/lib/reminder';
 import { logout as requestLogout } from '@/lib/api/auth';
+import { requestPushPermission } from '@/lib/push/notifications';
 import { showConfirm } from '@/lib/ui/feedback';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { colors, radius, spacing, typography } from '@/theme';
+
+const REMINDER_SETTINGS_ROUTE = '/settings/reminder' as Href;
 
 function getPermissionLabel(status: Notifications.PermissionStatus | 'unknown') {
   switch (status) {
@@ -68,6 +79,53 @@ function SettingsRow({
   );
 }
 
+function ReminderCard({
+  timeLabel,
+  summaryLabel,
+  enabled,
+  onOpen,
+  onToggle,
+  testID,
+}: {
+  timeLabel: string;
+  summaryLabel: string;
+  enabled: boolean;
+  onOpen: () => void;
+  onToggle: () => void;
+  testID?: string;
+}) {
+  return (
+    <View style={styles.reminderCard}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onOpen}
+        style={({ pressed }) => [styles.reminderPressable, pressed && styles.pressed]}
+        testID={testID}>
+        <View style={styles.reminderTime}>
+          <Text style={styles.reminderTimePeriod}>{timeLabel.split(' ')[0]}</Text>
+          <Text style={styles.reminderTimeValue}>{timeLabel.split(' ')[1]}</Text>
+        </View>
+      </Pressable>
+      <View style={styles.reminderSide}>
+        <Text style={styles.reminderSummary}>{summaryLabel}</Text>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: enabled }}
+          onPress={onToggle}
+          style={[styles.reminderToggle, enabled && styles.reminderToggleOn]}
+          testID="settings-reminder-toggle">
+          <View
+            style={[
+              styles.reminderToggleThumb,
+              enabled && styles.reminderToggleThumbOn,
+            ]}
+          />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export function SettingsScreen() {
   const router = useRouter();
   const logout = useAuthStore((state) => state.logout);
@@ -75,19 +133,23 @@ export function SettingsScreen() {
   const [permissionStatus, setPermissionStatus] = useState<Notifications.PermissionStatus | 'unknown'>('unknown');
   const [isCheckingPermissions, setIsCheckingPermissions] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [reminderConfig, setReminderConfig] = useState(DEFAULT_REMINDER_CONFIG);
+  const [isReminderUpdating, setIsReminderUpdating] = useState(false);
 
   const appVersion = useMemo(() => {
     return Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '0.1.0';
   }, []);
 
-  useEffect(() => {
+  const loadScreenState = useCallback(() => {
     let isMounted = true;
 
     void (async () => {
       try {
         const permission = await Notifications.getPermissionsAsync();
+        const nextReminder = await getReminderConfig();
         if (isMounted) {
           setPermissionStatus(permission.status);
+          setReminderConfig(nextReminder);
         }
       } finally {
         if (isMounted) {
@@ -100,6 +162,14 @@ export function SettingsScreen() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => loadScreenState(), [loadScreenState]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadScreenState();
+    }, [loadScreenState]),
+  );
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -128,6 +198,32 @@ export function SettingsScreen() {
     });
   };
 
+  const handleToggleReminder = () => {
+    if (isReminderUpdating) {
+      return;
+    }
+
+    void (async () => {
+      setIsReminderUpdating(true);
+      try {
+        if (!reminderConfig.enabled) {
+          const permission = await requestPushPermission();
+          if (permission !== 'granted') {
+            return;
+          }
+        }
+
+        const savedConfig = await saveReminderConfig({
+          ...reminderConfig,
+          enabled: !reminderConfig.enabled,
+        });
+        setReminderConfig(savedConfig);
+      } finally {
+        setIsReminderUpdating(false);
+      }
+    })();
+  };
+
   if (isCheckingPermissions) {
     return (
       <ScreenContainer>
@@ -150,6 +246,18 @@ export function SettingsScreen() {
         }
         title="설정"
       />
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>리마인더</Text>
+        <ReminderCard
+          enabled={reminderConfig.enabled}
+          onOpen={() => router.push(REMINDER_SETTINGS_ROUTE)}
+          onToggle={handleToggleReminder}
+          summaryLabel={formatReminderSummary(reminderConfig)}
+          testID="settings-reminder-card"
+          timeLabel={formatReminderTime(reminderConfig.hour, reminderConfig.minute)}
+        />
+      </View>
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>앱 정보</Text>
@@ -231,6 +339,66 @@ const styles = StyleSheet.create({
   },
   footerAction: {
     marginTop: 'auto',
+  },
+  reminderCard: {
+    borderRadius: 28,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.lg,
+  },
+  reminderPressable: {
+    flex: 1,
+  },
+  reminderTime: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: spacing.sm,
+  },
+  reminderTimePeriod: {
+    fontSize: 24,
+    lineHeight: 28,
+    fontWeight: '400',
+    color: '#7f848b',
+  },
+  reminderTimeValue: {
+    fontSize: 34,
+    lineHeight: 38,
+    fontWeight: '300',
+    color: '#8b9098',
+    letterSpacing: -1,
+  },
+  reminderSide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  reminderSummary: {
+    ...typography.bodyStrong,
+    color: '#8b9098',
+  },
+  reminderToggle: {
+    width: 58,
+    height: 32,
+    borderRadius: radius.pill,
+    backgroundColor: '#d1d5db',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  reminderToggleOn: {
+    backgroundColor: '#8ab7ea',
+  },
+  reminderToggleThumb: {
+    width: 26,
+    height: 26,
+    borderRadius: radius.pill,
+    backgroundColor: colors.white,
+  },
+  reminderToggleThumbOn: {
+    alignSelf: 'flex-end',
   },
   pressed: {
     opacity: 0.85,

@@ -1,0 +1,66 @@
+import React from 'react';
+import { fireEvent, waitFor } from '@testing-library/react-native';
+import * as ExpoNotifications from 'expo-notifications';
+
+import { ReminderSettingsScreen } from '@/features/settings/screens/ReminderSettingsScreen';
+import { routerMock } from '../../mocks/expo-router';
+import { renderWithProviders } from '../../test-utils/renderWithProviders';
+
+jest.mock('expo-notifications', () => ({
+  setNotificationHandler: jest.fn(),
+  getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  scheduleNotificationAsync: jest.fn(async () => 'schedule-1'),
+  cancelScheduledNotificationAsync: jest.fn(async () => undefined),
+  SchedulableTriggerInputTypes: {
+    WEEKLY: 'weekly',
+    DAILY: 'daily',
+    DATE: 'date',
+  },
+}));
+
+describe('ReminderSettingsScreen', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 3, 6, 12, 0, 0));
+    routerMock.back.mockClear();
+    routerMock.replace.mockClear();
+    (ExpoNotifications.scheduleNotificationAsync as jest.Mock).mockClear();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('renders the weekly reminder summary and opens the calendar modal', async () => {
+    const screen = renderWithProviders(<ReminderSettingsScreen />);
+
+    await waitFor(() => expect(screen.getByText('매주 화, 금')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('reminder-calendar-button'));
+
+    await waitFor(() => expect(screen.getByTestId('reminder-calendar-modal')).toBeTruthy());
+  });
+
+  it('schedules the reminder and returns to settings when saved', async () => {
+    const screen = renderWithProviders(<ReminderSettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('reminder-save-button')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('reminder-save-button'));
+
+    await waitFor(() => expect(ExpoNotifications.scheduleNotificationAsync).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/settings'));
+  });
+
+  it('switches to one-time summary when a calendar date is selected', async () => {
+    const screen = renderWithProviders(<ReminderSettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('reminder-calendar-button')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('reminder-calendar-button'));
+    await waitFor(() => expect(screen.getByTestId('reminder-calendar-modal')).toBeTruthy());
+
+    fireEvent.press(screen.getByTestId('reminder-calendar-day-2026-04-07'));
+    fireEvent.press(screen.getByText('완료'));
+
+    await waitFor(() => expect(screen.getByText('내일-4월 7일 (화)')).toBeTruthy());
+  });
+});

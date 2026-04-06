@@ -1,0 +1,674 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { AppHeader } from '@/components/ui/AppHeader';
+import { ScreenContainer } from '@/components/ui/ScreenContainer';
+import { createCalendarMonthDays, formatFullMonthLabel } from '@/features/home/lib/calendar';
+import {
+  DEFAULT_REMINDER_CONFIG,
+  createNextTimeState,
+  formatReminderSummary,
+  getDefaultOneTimeDateKey,
+  getReminderConfig,
+  getReminderCalendarMonth,
+  getReminderTimeParts,
+  saveReminderConfig,
+  shiftReminderCalendarMonth,
+  type DiaryReminderConfig,
+  type ReminderWeekday,
+} from '@/features/settings/lib/reminder';
+import { requestPushPermission } from '@/lib/push/notifications';
+import { showAlert } from '@/lib/ui/feedback';
+import { colors, radius, spacing, typography } from '@/theme';
+
+const WEEKDAY_KEYS = [0, 1, 2, 3, 4, 5, 6] as const satisfies readonly ReminderWeekday[];
+const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'] as const;
+
+function TimeColumn({
+  previousValue,
+  activeValue,
+  nextValue,
+  onPreviousPress,
+  onActivePress,
+  onNextPress,
+  testIDPrefix,
+  activeStyle,
+}: {
+  previousValue: string;
+  activeValue: string;
+  nextValue: string;
+  onPreviousPress: () => void;
+  onActivePress: () => void;
+  onNextPress: () => void;
+  testIDPrefix: string;
+  activeStyle?: object;
+}) {
+  return (
+    <View style={styles.timeColumn}>
+      <Pressable onPress={onPreviousPress} testID={`${testIDPrefix}-previous`}>
+        <Text style={styles.timeMuted}>{previousValue}</Text>
+      </Pressable>
+      <Pressable onPress={onActivePress} testID={`${testIDPrefix}-active`}>
+        <Text style={[styles.timeActive, activeStyle]}>{activeValue}</Text>
+      </Pressable>
+      <Pressable onPress={onNextPress} testID={`${testIDPrefix}-next`}>
+        <Text style={styles.timeMuted}>{nextValue}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+export function ReminderSettingsScreen() {
+  const router = useRouter();
+  const [reminder, setReminder] = useState<DiaryReminderConfig>(DEFAULT_REMINDER_CONFIG);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isCalendarVisible, setIsCalendarVisible] = useState(false);
+  const [calendarDateKey, setCalendarDateKey] = useState<string | null>(null);
+  const [calendarMonth, setCalendarMonth] = useState(new Date());
+
+  useEffect(() => {
+    let isMounted = true;
+
+    void (async () => {
+      const config = await getReminderConfig();
+      if (!isMounted) {
+        return;
+      }
+
+      const nextCalendarDateKey = config.date ?? getDefaultOneTimeDateKey();
+      setReminder(config);
+      setCalendarDateKey(nextCalendarDateKey);
+      setCalendarMonth(getReminderCalendarMonth(nextCalendarDateKey));
+      setIsLoading(false);
+    })();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const actualTimeParts = useMemo(
+    () => getReminderTimeParts(reminder.hour, reminder.minute),
+    [reminder.hour, reminder.minute],
+  );
+
+  const calendarView = useMemo(
+    () => ({
+      monthLabel: formatFullMonthLabel(calendarMonth),
+      days: createCalendarMonthDays(calendarMonth),
+    }),
+    [calendarMonth],
+  );
+
+  const currentSummary = useMemo(() => formatReminderSummary(reminder), [reminder]);
+
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace('/settings');
+  };
+
+  const toggleWeekday = (weekday: ReminderWeekday) => {
+    setReminder((prev) => {
+      const isSelected = prev.weekdays.includes(weekday);
+      const nextWeekdays = isSelected
+        ? prev.weekdays.filter((item) => item !== weekday)
+        : [...prev.weekdays, weekday];
+
+      return {
+        ...prev,
+        mode: 'weekly',
+        weekdays: nextWeekdays.length > 0 ? (nextWeekdays as ReminderWeekday[]) : prev.weekdays,
+      };
+    });
+  };
+
+  const handlePickDate = (dateKey: string) => {
+    setCalendarDateKey(dateKey);
+  };
+
+  const handleOpenCalendar = () => {
+    const nextDateKey =
+      reminder.mode === 'one_time' && calendarDateKey
+        ? calendarDateKey
+        : calendarDateKey ?? getDefaultOneTimeDateKey();
+
+    setCalendarDateKey(nextDateKey);
+    setCalendarMonth(getReminderCalendarMonth(nextDateKey));
+    setIsCalendarVisible(true);
+  };
+
+  const handleSave = async () => {
+    const permissionStatus = await requestPushPermission();
+    if (permissionStatus !== 'granted') {
+      showAlert('알림 권한 필요', '리마인더를 사용하려면 알림 권한을 허용해주세요.');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const nextConfig =
+        reminder.mode === 'one_time'
+          ? {
+              ...reminder,
+              enabled: true,
+              date: calendarDateKey ?? getDefaultOneTimeDateKey(),
+            }
+          : {
+              ...reminder,
+              enabled: true,
+            };
+
+      const savedConfig = await saveReminderConfig(nextConfig);
+      setReminder(savedConfig);
+      router.replace('/settings');
+    } catch (error) {
+      showAlert(
+        '리마인더 저장 실패',
+        error instanceof Error ? error.message : '리마인더를 저장하지 못했습니다.',
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <ScreenContainer>
+        <View />
+      </ScreenContainer>
+    );
+  }
+
+  return (
+    <ScreenContainer contentStyle={styles.screen}>
+      <AppHeader
+        leftSlot={
+          <Pressable
+            accessibilityLabel="뒤로가기"
+            onPress={handleBack}
+            style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+            testID="reminder-back-button">
+            <Ionicons color={colors.text} name="chevron-back" size={20} />
+          </Pressable>
+        }
+        title="일기 작성 리마인더"
+      />
+
+      <View style={styles.heroSection}>
+        <View style={styles.timePickerRow}>
+          <TimeColumn
+            activeStyle={styles.periodText}
+            activeValue={actualTimeParts.period}
+            nextValue={actualTimeParts.nextPeriod}
+            onActivePress={() => setReminder((prev) => createNextTimeState(prev, 'period', 'next'))}
+            onNextPress={() => setReminder((prev) => createNextTimeState(prev, 'period', 'next'))}
+            onPreviousPress={() => setReminder((prev) => createNextTimeState(prev, 'period', 'previous'))}
+            previousValue={actualTimeParts.previousPeriod}
+            testIDPrefix="reminder-period"
+          />
+          <TimeColumn
+            activeValue={actualTimeParts.hour}
+            nextValue={actualTimeParts.nextHour}
+            onActivePress={() => setReminder((prev) => createNextTimeState(prev, 'hour', 'next'))}
+            onNextPress={() => setReminder((prev) => createNextTimeState(prev, 'hour', 'next'))}
+            onPreviousPress={() => setReminder((prev) => createNextTimeState(prev, 'hour', 'previous'))}
+            previousValue={actualTimeParts.previousHour}
+            testIDPrefix="reminder-hour"
+          />
+          <Text style={styles.timeSeparator}>:</Text>
+          <TimeColumn
+            activeValue={actualTimeParts.minute}
+            nextValue={actualTimeParts.nextMinute}
+            onActivePress={() => setReminder((prev) => createNextTimeState(prev, 'minute', 'next'))}
+            onNextPress={() => setReminder((prev) => createNextTimeState(prev, 'minute', 'next'))}
+            onPreviousPress={() => setReminder((prev) => createNextTimeState(prev, 'minute', 'previous'))}
+            previousValue={actualTimeParts.previousMinute}
+            testIDPrefix="reminder-minute"
+          />
+        </View>
+      </View>
+
+      <View style={styles.detailPanel}>
+        <View style={styles.summaryRow}>
+          <View>
+            <Text style={styles.summaryLabel}>알림 요약</Text>
+            <Text style={styles.summaryValue}>{currentSummary}</Text>
+          </View>
+          <Pressable
+            onPress={handleOpenCalendar}
+            style={({ pressed }) => [styles.calendarButton, pressed && styles.pressed]}
+            testID="reminder-calendar-button">
+            <Ionicons color={colors.mutedText} name="calendar-outline" size={18} />
+          </Pressable>
+        </View>
+
+        <View style={styles.weekdayRow}>
+          {WEEKDAY_KEYS.map((weekday) => {
+            const isSelected = reminder.mode === 'weekly' && reminder.weekdays.includes(weekday);
+            const isSunday = weekday === 0;
+            const isSaturday = weekday === 6;
+
+            return (
+              <Pressable
+                key={weekday}
+                onPress={() => toggleWeekday(weekday)}
+                style={[
+                  styles.weekdayChip,
+                  isSelected && styles.weekdayChipSelected,
+                ]}
+                testID={`reminder-weekday-${weekday}`}>
+                <Text
+                  style={[
+                    styles.weekdayLabel,
+                    isSunday && styles.weekdaySunday,
+                    isSaturday && styles.weekdaySaturday,
+                    isSelected && styles.weekdayLabelSelected,
+                  ]}>
+                  {WEEKDAY_LABELS[weekday]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.holidayRow}>
+          <View style={styles.holidayCopy}>
+            <Text style={styles.holidayTitle}>공휴일에는 끄기</Text>
+            <Text style={styles.holidaySubtitle}>대체 공휴일 및 임시 공휴일 제외</Text>
+          </View>
+          <Pressable
+            onPress={() =>
+              setReminder((prev) => ({
+                ...prev,
+                skipHolidays: !prev.skipHolidays,
+              }))
+            }
+            style={[
+              styles.toggle,
+              reminder.skipHolidays && styles.toggleOn,
+            ]}
+            testID="reminder-holiday-toggle">
+            <View
+              style={[
+                styles.toggleThumb,
+                reminder.skipHolidays && styles.toggleThumbOn,
+              ]}
+            />
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={styles.footer}>
+        <Pressable
+          onPress={handleSave}
+          style={({ pressed }) => [
+            styles.saveButton,
+            pressed && styles.pressed,
+            isSaving && styles.saveButtonDisabled,
+          ]}
+          testID="reminder-save-button">
+          <Text style={styles.saveButtonLabel}>{isSaving ? '저장 중...' : '저장'}</Text>
+        </Pressable>
+      </View>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={() => setIsCalendarVisible(false)}
+        transparent
+        visible={isCalendarVisible}>
+        <View style={styles.modalOverlay}>
+          <Pressable
+            onPress={() => setIsCalendarVisible(false)}
+            style={StyleSheet.absoluteFill}
+            testID="reminder-calendar-modal"
+          />
+          <View style={styles.calendarCard}>
+            <View style={styles.calendarHeader}>
+              <Pressable
+                onPress={() => setCalendarMonth((prev) => shiftReminderCalendarMonth(prev, -1))}
+                testID="reminder-calendar-previous-month">
+                <Text style={styles.calendarArrow}>‹</Text>
+              </Pressable>
+              <Text style={styles.calendarMonthLabel}>{calendarView.monthLabel}</Text>
+              <Pressable
+                onPress={() => setCalendarMonth((prev) => shiftReminderCalendarMonth(prev, 1))}
+                testID="reminder-calendar-next-month">
+                <Text style={styles.calendarArrow}>›</Text>
+              </Pressable>
+            </View>
+            <View style={styles.calendarGrid}>
+              {['일', '월', '화', '수', '목', '금', '토'].map((day) => (
+                <Text key={day} style={styles.calendarDow}>
+                  {day}
+                </Text>
+              ))}
+              {calendarView.days.map((day) => {
+                const isSelected = day.dateKey === calendarDateKey;
+                return (
+                  <Pressable
+                    key={day.dateKey}
+                    onPress={() => handlePickDate(day.dateKey)}
+                    style={[
+                      styles.calendarDay,
+                      isSelected && styles.calendarDaySelected,
+                    ]}
+                    testID={`reminder-calendar-day-${day.dateKey}`}>
+                    <Text
+                      style={[
+                        styles.calendarDayLabel,
+                        !day.isCurrentMonth && styles.calendarDayMuted,
+                        isSelected && styles.calendarDayLabelSelected,
+                      ]}>
+                      {day.date.getDate()}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.calendarFooter}>
+              <Pressable
+                onPress={() => setIsCalendarVisible(false)}
+                style={styles.calendarFooterButton}>
+                <Text style={styles.calendarFooterLabel}>취소</Text>
+              </Pressable>
+              <View style={styles.calendarFooterDivider} />
+              <Pressable
+                onPress={() => {
+                  setReminder((prev) => ({
+                    ...prev,
+                    mode: 'one_time',
+                    date: calendarDateKey,
+                  }));
+                  setIsCalendarVisible(false);
+                }}
+                style={styles.calendarFooterButton}>
+                <Text style={[styles.calendarFooterLabel, styles.calendarFooterLabelStrong]}>완료</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    paddingTop: spacing.lg,
+    gap: spacing.lg,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceMuted,
+  },
+  heroSection: {
+    paddingHorizontal: spacing.sm,
+    paddingTop: spacing.md,
+    paddingBottom: spacing['3xl'],
+  },
+  timePickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.lg,
+  },
+  timeColumn: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    minWidth: 76,
+  },
+  timeMuted: {
+    fontSize: 40,
+    lineHeight: 46,
+    fontWeight: '300',
+    color: 'rgba(17, 24, 39, 0.12)',
+  },
+  timeActive: {
+    fontSize: 72,
+    lineHeight: 78,
+    fontWeight: '400',
+    color: colors.text,
+    letterSpacing: -3,
+  },
+  periodText: {
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: 0,
+    fontWeight: '500',
+  },
+  timeSeparator: {
+    fontSize: 72,
+    lineHeight: 78,
+    fontWeight: '400',
+    color: colors.text,
+    letterSpacing: -2,
+    marginTop: -spacing.xs,
+  },
+  detailPanel: {
+    marginTop: 'auto',
+    marginHorizontal: -spacing['2xl'],
+    marginBottom: -spacing['2xl'],
+    paddingTop: spacing.xl,
+    paddingHorizontal: spacing['2xl'],
+    paddingBottom: spacing['3xl'],
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    backgroundColor: colors.surface,
+    gap: spacing.lg,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  summaryLabel: {
+    ...typography.caption,
+    color: '#9ca3af',
+  },
+  summaryValue: {
+    ...typography.bodyStrong,
+    color: '#525963',
+  },
+  calendarButton: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  weekdayRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  weekdayChip: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+  },
+  weekdayChipSelected: {
+    backgroundColor: '#e8f1fd',
+    borderWidth: 1,
+    borderColor: '#bfd7f6',
+  },
+  weekdayLabel: {
+    ...typography.bodyStrong,
+    color: '#8b9098',
+  },
+  weekdaySunday: {
+    color: '#d26b62',
+  },
+  weekdaySaturday: {
+    color: '#5b85bc',
+  },
+  weekdayLabelSelected: {
+    color: '#2563eb',
+  },
+  holidayRow: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.lg,
+  },
+  holidayCopy: {
+    flex: 1,
+  },
+  holidayTitle: {
+    ...typography.bodyStrong,
+    color: '#6b7280',
+  },
+  holidaySubtitle: {
+    ...typography.caption,
+    color: '#94a3b8',
+  },
+  toggle: {
+    width: 58,
+    height: 32,
+    borderRadius: radius.pill,
+    backgroundColor: '#d1d5db',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  toggleOn: {
+    backgroundColor: '#8ab7ea',
+  },
+  toggleThumb: {
+    width: 26,
+    height: 26,
+    borderRadius: radius.pill,
+    backgroundColor: colors.white,
+  },
+  toggleThumbOn: {
+    alignSelf: 'flex-end',
+  },
+  noteText: {
+    ...typography.caption,
+    color: colors.mutedText,
+  },
+  footer: {
+    paddingTop: spacing.sm,
+  },
+  saveButton: {
+    borderRadius: radius.xl,
+    backgroundColor: colors.text,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.lg,
+  },
+  saveButtonDisabled: {
+    opacity: 0.7,
+  },
+  saveButtonLabel: {
+    ...typography.button,
+    color: colors.white,
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    padding: spacing.lg,
+    backgroundColor: colors.overlay,
+  },
+  calendarCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
+    gap: spacing.md,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  calendarArrow: {
+    ...typography.heading,
+    color: '#9ca3af',
+    width: 28,
+    textAlign: 'center',
+  },
+  calendarMonthLabel: {
+    ...typography.bodyStrong,
+    color: '#525963',
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  calendarDow: {
+    width: '12.2%',
+    textAlign: 'center',
+    ...typography.caption,
+    color: '#c8c9cc',
+    fontWeight: '700',
+  },
+  calendarDay: {
+    width: '12.2%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+  },
+  calendarDaySelected: {
+    backgroundColor: '#8ab7ea',
+  },
+  calendarDayLabel: {
+    ...typography.body,
+    color: '#5b6169',
+  },
+  calendarDayMuted: {
+    color: '#d1d5db',
+  },
+  calendarDayLabelSelected: {
+    color: colors.white,
+    fontWeight: '700',
+  },
+  calendarFooter: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+    paddingTop: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  calendarFooterButton: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+  },
+  calendarFooterDivider: {
+    width: 1,
+    backgroundColor: colors.border,
+  },
+  calendarFooterLabel: {
+    ...typography.heading,
+    color: colors.text,
+  },
+  calendarFooterLabelStrong: {
+    color: colors.text,
+    fontWeight: '800',
+  },
+  pressed: {
+    opacity: 0.85,
+  },
+});

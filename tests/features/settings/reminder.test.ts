@@ -1,0 +1,96 @@
+jest.mock('expo-notifications', () => ({
+  setNotificationHandler: jest.fn(),
+  scheduleNotificationAsync: jest.fn(async () => 'schedule-1'),
+  cancelScheduledNotificationAsync: jest.fn(async () => undefined),
+  SchedulableTriggerInputTypes: {
+    WEEKLY: 'weekly',
+    DAILY: 'daily',
+    DATE: 'date',
+  },
+}));
+
+import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
+
+import {
+  DEFAULT_REMINDER_CONFIG,
+  createReminderScheduleRequests,
+  formatReminderSummary,
+  formatReminderTime,
+  getReminderConfig,
+  type ReminderConfig,
+} from '@/features/settings/lib/reminder';
+
+describe('reminder domain', () => {
+  beforeEach(() => {
+    (SecureStore as typeof SecureStore & { __reset: () => void }).__reset();
+    (Notifications.cancelScheduledNotificationAsync as jest.Mock).mockClear();
+  });
+
+  it('formats the default weekly reminder summary as 매주 화, 금', () => {
+    expect(formatReminderSummary(DEFAULT_REMINDER_CONFIG)).toBe('매주 화, 금');
+    expect(formatReminderTime(DEFAULT_REMINDER_CONFIG.hour, DEFAULT_REMINDER_CONFIG.minute)).toBe(
+      '오전 9:00',
+    );
+  });
+
+  it('formats all weekdays as 매일', () => {
+    const config: ReminderConfig = {
+      ...DEFAULT_REMINDER_CONFIG,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+    };
+
+    expect(formatReminderSummary(config)).toBe('매일');
+  });
+
+  it('formats a one-time reminder as a relative date summary', () => {
+    const config: ReminderConfig = {
+      ...DEFAULT_REMINDER_CONFIG,
+      mode: 'one_time',
+      date: '2026-04-07',
+      weekdays: [],
+    };
+
+    expect(formatReminderSummary(config, new Date(2026, 3, 6, 12, 0, 0))).toBe(
+      '내일-4월 7일 (화)',
+    );
+  });
+
+  it('builds weekly Expo requests for selected weekdays only', () => {
+    const requests = createReminderScheduleRequests(DEFAULT_REMINDER_CONFIG);
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.trigger).toMatchObject({
+      type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+      weekday: 3,
+      hour: 9,
+      minute: 0,
+    });
+    expect(requests[1]?.trigger).toMatchObject({
+      type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+      weekday: 6,
+      hour: 9,
+      minute: 0,
+    });
+  });
+
+  it('disables expired one-time reminders and resets the date to tomorrow', async () => {
+    await SecureStore.setItemAsync(
+      'pikume.settings.diaryReminder',
+      JSON.stringify({
+        ...DEFAULT_REMINDER_CONFIG,
+        enabled: true,
+        mode: 'one_time',
+        date: '2026-04-05',
+        scheduleIds: ['schedule-1'],
+      }),
+    );
+
+    const config = await getReminderConfig(new Date(2026, 3, 6, 12, 0, 0));
+
+    expect(config.enabled).toBe(false);
+    expect(config.date).toBe('2026-04-07');
+    expect(config.scheduleIds).toEqual([]);
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith('schedule-1');
+  });
+});

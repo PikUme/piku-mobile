@@ -77,6 +77,7 @@ export default function RootLayout() {
           options={{ presentation: 'fullScreenModal' }}
         />
         <Stack.Screen name="settings/index" />
+        <Stack.Screen name="settings/reminder" />
         <Stack.Screen
           name="feedback/index"
           options={{ presentation: 'modal' }}
