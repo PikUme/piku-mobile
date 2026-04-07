@@ -1,4 +1,7 @@
-import { resolvePushNotificationRoute } from '@/lib/push/notifications';
+import {
+  resolveNotificationResponseRoute,
+  resolvePushNotificationRoute,
+} from '@/lib/push/notifications';
 
 describe('resolvePushNotificationRoute', () => {
   it('builds a diary story route when the notification type is COMMENT', () => {
@@ -62,5 +65,63 @@ describe('resolvePushNotificationRoute', () => {
 
   it('returns null when no supported routing payload exists', () => {
     expect(resolvePushNotificationRoute({})).toBeNull();
+  });
+});
+
+describe('resolveNotificationResponseRoute', () => {
+  it('routes local reminders to login when the user is logged out', async () => {
+    await expect(
+      resolveNotificationResponseRoute(
+        { type: 'LOCAL_DIARY_REMINDER' },
+        {
+          isLoggedIn: false,
+          userId: null,
+        },
+      ),
+    ).resolves.toBe('/login');
+  });
+
+  it('routes local reminders to compose when no diary exists for today', async () => {
+    await expect(
+      resolveNotificationResponseRoute(
+        { type: 'LOCAL_DIARY_REMINDER' },
+        {
+          isLoggedIn: true,
+          userId: 'user-1',
+          now: new Date(2026, 3, 7, 9, 0, 0, 0),
+          loadMonthlyDiaries: async () => [],
+        },
+      ),
+    ).resolves.toEqual({
+      pathname: '/compose',
+      params: {
+        date: '2026-04-07',
+      },
+    });
+  });
+
+  it('routes local reminders to the existing diary when today already has a record', async () => {
+    await expect(
+      resolveNotificationResponseRoute(
+        { type: 'LOCAL_DIARY_REMINDER' },
+        {
+          isLoggedIn: true,
+          userId: 'user-1',
+          now: new Date(2026, 3, 7, 9, 0, 0, 0),
+          loadMonthlyDiaries: async () => [
+            {
+              diaryId: 77,
+              date: '2026-04-07',
+              coverPhotoUrl: null,
+            },
+          ],
+        },
+      ),
+    ).resolves.toEqual({
+      pathname: '/diary/story',
+      params: {
+        id: '77',
+      },
+    });
   });
 });

@@ -2,6 +2,7 @@ import React from 'react';
 import { act, waitFor } from '@testing-library/react-native';
 import * as ExpoNotifications from 'expo-notifications';
 
+import * as diariesApi from '@/lib/api/diaries';
 import * as pushApi from '@/lib/api/push';
 import * as sessionStorage from '@/lib/auth/sessionStorage';
 import { PushInitializer } from '@/features/push/PushInitializer';
@@ -25,6 +26,7 @@ jest.mock('expo-notifications', () => ({
   getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
   requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
   getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[test-token]' })),
+  getLastNotificationResponseAsync: jest.fn(async () => null),
   addNotificationReceivedListener: jest.fn((listener: (event: unknown) => void) => {
     mockReceivedListener = listener;
     return { remove: mockReceivedRemove };
@@ -59,6 +61,7 @@ describe('PushInitializer', () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
   });
 
@@ -108,12 +111,111 @@ describe('PushInitializer', () => {
       });
     });
 
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/diary/story',
-      params: {
-        id: '202603080',
+    await waitFor(() =>
+      expect(routerMock.push).toHaveBeenCalledWith({
+        pathname: '/diary/story',
+        params: {
+          id: '202603080',
+        },
+      }),
+    );
+  });
+
+  it('routes local reminder taps to compose when no diary exists for today', async () => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 3, 7, 9, 0, 0, 0));
+    jest.spyOn(diariesApi, 'getMonthlyDiaries').mockResolvedValue([]);
+
+    renderWithProviders(<PushInitializer forceEnable />);
+
+    await waitFor(() => expect(mockResponseListener).toBeTruthy());
+
+    act(() => {
+      mockResponseListener?.({
+        notification: {
+          request: {
+            content: {
+              data: {
+                type: 'LOCAL_DIARY_REMINDER',
+              },
+            },
+          },
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(routerMock.push).toHaveBeenCalledWith({
+        pathname: '/compose',
+        params: {
+          date: '2026-04-07',
+        },
+      }),
+    );
+  });
+
+  it('routes local reminder taps to the story screen when a diary exists for today', async () => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 3, 7, 9, 0, 0, 0));
+    jest.spyOn(diariesApi, 'getMonthlyDiaries').mockResolvedValue([
+      {
+        diaryId: 88,
+        date: '2026-04-07',
+        coverPhotoUrl: null,
+      },
+    ]);
+
+    renderWithProviders(<PushInitializer forceEnable />);
+
+    await waitFor(() => expect(mockResponseListener).toBeTruthy());
+
+    act(() => {
+      mockResponseListener?.({
+        notification: {
+          request: {
+            content: {
+              data: {
+                type: 'LOCAL_DIARY_REMINDER',
+              },
+            },
+          },
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(routerMock.push).toHaveBeenCalledWith({
+        pathname: '/diary/story',
+        params: {
+          id: '88',
+        },
+      }),
+    );
+  });
+
+  it('handles the last tapped reminder response on startup', async () => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 3, 7, 9, 0, 0, 0));
+    jest.spyOn(diariesApi, 'getMonthlyDiaries').mockResolvedValue([]);
+    (ExpoNotifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValueOnce({
+      notification: {
+        request: {
+          content: {
+            data: {
+              type: 'LOCAL_DIARY_REMINDER',
+            },
+          },
+        },
       },
     });
+
+    renderWithProviders(<PushInitializer forceEnable />);
+
+    await waitFor(() =>
+      expect(routerMock.push).toHaveBeenCalledWith({
+        pathname: '/compose',
+        params: {
+          date: '2026-04-07',
+        },
+      }),
+    );
   });
 
   it('skips token registration when push permission is denied', async () => {

@@ -3,11 +3,12 @@ import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 
 import { getOrCreateDeviceId } from '@/lib/auth/sessionStorage';
+import { getMonthlyDiaries } from '@/lib/api/diaries';
 import { registerPushToken } from '@/lib/api/push';
 import {
   getExpoPushToken,
   requestPushPermission,
-  resolvePushNotificationRoute,
+  resolveNotificationResponseRoute,
 } from '@/lib/push/notifications';
 import { useAuthStore } from '@/store/authStore';
 import { useNotificationStore } from '@/store/notificationStore';
@@ -22,21 +23,47 @@ export function PushInitializer({ forceEnable = false }: PushInitializerProps) {
   const user = useAuthStore((state) => state.user);
   const incrementUnread = useNotificationStore((state) => state.increment);
   const initializedUserIdRef = useRef<string | null>(null);
+  const lastHandledResponseKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'test' && !forceEnable) {
       return;
     }
 
+    const handleNotificationResponse = async (response: Notifications.NotificationResponse) => {
+      const request = response.notification.request as {
+        identifier?: string;
+        content: { data: Record<string, unknown> };
+      };
+      const responseKey =
+        request.identifier ??
+        JSON.stringify(request.content.data ?? {});
+
+      if (lastHandledResponseKeyRef.current === responseKey) {
+        return;
+      }
+
+      lastHandledResponseKeyRef.current = responseKey;
+      const authState = useAuthStore.getState();
+      const route = await resolveNotificationResponseRoute(request.content.data, {
+        isLoggedIn: authState.isLoggedIn,
+        userId: authState.user?.id ?? null,
+        loadMonthlyDiaries: getMonthlyDiaries,
+      });
+      if (route) {
+        router.push(route);
+      }
+    };
+
     const receivedSubscription = Notifications.addNotificationReceivedListener(() => {
       incrementUnread();
     });
     const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const route = resolvePushNotificationRoute(
-        response.notification.request.content.data as Record<string, unknown>,
-      );
-      if (route) {
-        router.push(route);
+      void handleNotificationResponse(response);
+    });
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (response) {
+        void handleNotificationResponse(response);
       }
     });
 

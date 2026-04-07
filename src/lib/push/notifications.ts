@@ -1,6 +1,10 @@
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 
+import { formatDateKey } from '@/features/home/lib/calendar';
+import { getMonthlyDiaries } from '@/lib/api/diaries';
+import type { MonthlyDiary } from '@/types/diary';
+
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
@@ -90,4 +94,58 @@ export function resolvePushNotificationRoute(data: Record<string, unknown>) {
   }
 
   return null;
+}
+
+interface NotificationResponseRouteContext {
+  isLoggedIn: boolean;
+  userId: string | null;
+  now?: Date;
+  loadMonthlyDiaries?: (
+    userId: string,
+    year: number,
+    month: number,
+  ) => Promise<MonthlyDiary[]>;
+}
+
+export async function resolveNotificationResponseRoute(
+  data: Record<string, unknown>,
+  context: NotificationResponseRouteContext,
+) {
+  const notificationType = getStringValue(data.type);
+  if (notificationType !== 'LOCAL_DIARY_REMINDER') {
+    return resolvePushNotificationRoute(data);
+  }
+
+  if (!context.isLoggedIn || !context.userId) {
+    return '/login' as const;
+  }
+
+  const now = context.now ?? new Date();
+  const todayKey = formatDateKey(now);
+
+  try {
+    const diaries = await (context.loadMonthlyDiaries ?? getMonthlyDiaries)(
+      context.userId,
+      now.getFullYear(),
+      now.getMonth() + 1,
+    );
+    const todayDiary = diaries.find((diary) => diary.date === todayKey);
+    if (todayDiary) {
+      return {
+        pathname: '/diary/story' as const,
+        params: {
+          id: String(todayDiary.diaryId),
+        },
+      };
+    }
+
+    return {
+      pathname: '/compose' as const,
+      params: {
+        date: todayKey,
+      },
+    };
+  } catch {
+    return '/' as const;
+  }
 }
