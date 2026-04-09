@@ -41,8 +41,7 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const normalizedError = normalizeApiError(error);
-    const isAuthFailure =
-      normalizedError.status === 401 || normalizedError.status === 403;
+    const isAuthFailure = normalizedError.status === 401;
     const isPublicAuthRequest =
       typeof error?.config?.url === 'string' &&
       PUBLIC_AUTH_PATHS.has(error.config.url);

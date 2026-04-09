@@ -8,6 +8,7 @@ import { AppTextField } from '@/components/ui/AppTextField';
 import { AuthScreenLayout } from '@/features/auth/components/AuthScreenLayout';
 import { PasswordVisibilityToggle } from '@/features/auth/components/PasswordVisibilityToggle';
 import { login as requestLogin } from '@/lib/api/auth';
+import { normalizeApiError } from '@/lib/api/errors';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
 
@@ -38,11 +39,8 @@ export function LoginScreen() {
       await persistLogin(session);
       router.replace('/');
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : '로그인 중 오류가 발생했습니다.',
-      );
+      const normalizedError = normalizeApiError(error);
+      setErrorMessage(normalizedError.message || '로그인 중 오류가 발생했습니다.');
     } finally {
       setIsSubmitting(false);
     }

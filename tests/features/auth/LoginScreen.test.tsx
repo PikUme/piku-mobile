@@ -107,7 +107,13 @@ describe('LoginScreen', () => {
     server.use(
       http.post(`${API_BASE_URL}/auth/login`, async () =>
         HttpResponse.json(
-          { status: 401, message: '이메일 또는 비밀번호를 확인해 주세요.' },
+          {
+            type: 'https://api.pikume.com/problems/security/invalid-credentials',
+            title: 'Unauthorized',
+            status: 401,
+            detail: '이메일 또는 비밀번호를 확인해 주세요.',
+            instance: '/api/auth/login',
+          },
           { status: 401 },
         ),
       ),

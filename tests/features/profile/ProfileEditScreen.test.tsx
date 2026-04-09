@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
+import { AxiosError } from 'axios';
 
 import { ProfileEditScreen } from '@/features/profile/screens/ProfileEditScreen';
 import * as charactersApi from '@/lib/api/characters';
@@ -138,5 +139,39 @@ describe('ProfileEditScreen', () => {
     await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/profile/user-1'));
     expect(useAuthStore.getState().user?.nickname).toBe('pikume');
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows problem detail field error when nickname is conflicted', async () => {
+    jest.spyOn(profileApi, 'checkNicknameAvailability').mockRejectedValue(
+      new AxiosError('Conflict', 'ERR_BAD_REQUEST', undefined, undefined, {
+        status: 409,
+        statusText: 'Conflict',
+        headers: {},
+        config: {} as never,
+        data: {
+          type: 'https://api.pikume.com/problems/user/nickname-conflict',
+          title: 'Conflict',
+          status: 409,
+          detail: '이미 사용 중인 닉네임입니다.',
+          instance: '/api/users/nickname/availability',
+          fieldErrors: {
+            nickname: '이미 사용 중인 닉네임입니다.',
+          },
+        },
+      }),
+    );
+
+    const screen = renderWithProviders(<ProfileEditScreen />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('profile-edit-nickname-input').props.value).toBe('test'),
+    );
+
+    fireEvent.changeText(screen.getByTestId('profile-edit-nickname-input'), 'pikume');
+    fireEvent.press(screen.getByTestId('profile-edit-check-nickname-button'));
+
+    await waitFor(() =>
+      expect(screen.getByText('이미 사용 중인 닉네임입니다.')).toBeTruthy(),
+    );
   });
 });

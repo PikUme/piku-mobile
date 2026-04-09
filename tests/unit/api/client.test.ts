@@ -76,6 +76,38 @@ describe('apiClient interceptors', () => {
     });
   });
 
+  it('does not clear the session for private 403 responses', async () => {
+    const clearSpy = jest.spyOn(sessionStorage, 'clearAuthSession').mockResolvedValue();
+
+    await expect(
+      responseErrorHandler({
+        isAxiosError: true,
+        message: 'Forbidden',
+        code: 'ERR_BAD_REQUEST',
+        config: { url: '/users/user-2' },
+        response: {
+          status: 403,
+          data: {
+            type: 'https://api.pikume.com/problems/diary/forbidden',
+            detail: '권한이 없습니다.',
+          },
+        },
+      }),
+    ).rejects.toMatchObject({
+      message: '권한이 없습니다.',
+      status: 403,
+      type: 'https://api.pikume.com/problems/diary/forbidden',
+    });
+
+    expect(clearSpy).not.toHaveBeenCalled();
+    expect(useAuthStore.getState()).toMatchObject({
+      isLoggedIn: true,
+      user: {
+        id: 'user-1',
+      },
+    });
+  });
+
   it('does not clear the session for public auth failures', async () => {
     const clearSpy = jest.spyOn(sessionStorage, 'clearAuthSession').mockResolvedValue();
 

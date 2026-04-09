@@ -21,6 +21,7 @@ import {
 import { privacyPolicy } from '@/content/policies/privacy';
 import { termsOfService } from '@/content/policies/terms';
 import { getFixedCharacters } from '@/lib/api/characters';
+import { normalizeApiError } from '@/lib/api/errors';
 import {
   getAllowedEmailDomains,
   sendSignUpVerificationEmail,
@@ -46,6 +47,7 @@ const INITIAL_ERRORS = {
   email: '',
   password: '',
   passwordConfirm: '',
+  nickname: '',
 };
 
 const INITIAL_AGREEMENTS: Agreements = {
@@ -249,6 +251,13 @@ export function SignupScreen() {
           value !== values.password ? '비밀번호가 일치하지 않습니다.' : '',
       }));
     }
+
+    if (field === 'nickname') {
+      setErrors((prev) => ({
+        ...prev,
+        nickname: '',
+      }));
+    }
   };
 
   const toggleAgreement = (field: keyof Agreements) => {
@@ -294,11 +303,12 @@ export function SignupScreen() {
       setVerificationMessage('');
       setMessage('인증코드가 발송되었습니다.');
     } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : '인증코드 발송에 실패했습니다.',
-      );
+      const normalizedError = normalizeApiError(error);
+      setErrors((prev) => ({
+        ...prev,
+        email: normalizedError.fieldErrors?.email ?? prev.email,
+      }));
+      setMessage(normalizedError.message || '인증코드 발송에 실패했습니다.');
     } finally {
       setIsSendingVerification(false);
     }
@@ -323,10 +333,12 @@ export function SignupScreen() {
       setIsVerificationSent(false);
       setMessage('이메일 인증이 완료되었습니다.');
     } catch (error) {
+      const normalizedError = normalizeApiError(error);
       setVerificationMessage(
-        error instanceof Error
-          ? error.message
-          : '인증코드가 올바르지 않습니다.',
+        normalizedError.fieldErrors?.verificationCode ??
+          normalizedError.fieldErrors?.code ??
+          normalizedError.message ??
+          '인증코드가 올바르지 않습니다.',
       );
     } finally {
       setIsVerifyingCode(false);
@@ -374,11 +386,16 @@ export function SignupScreen() {
 
       router.replace('/login');
     } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : '회원가입에 실패했습니다.',
-      );
+      const normalizedError = normalizeApiError(error);
+      setErrors((prev) => ({
+        ...prev,
+        email: normalizedError.fieldErrors?.email ?? prev.email,
+        password: normalizedError.fieldErrors?.password ?? prev.password,
+        passwordConfirm:
+          normalizedError.fieldErrors?.passwordConfirm ?? prev.passwordConfirm,
+        nickname: normalizedError.fieldErrors?.nickname ?? prev.nickname,
+      }));
+      setMessage(normalizedError.message || '회원가입에 실패했습니다.');
     } finally {
       setIsLoading(false);
     }
@@ -544,6 +561,7 @@ export function SignupScreen() {
               placeholder="닉네임을 입력해주세요"
               testID="signup-nickname-input"
               value={values.nickname}
+              errorText={errors.nickname || undefined}
               leading={<Ionicons color={colors.mutedText} name="person-outline" size={18} />}
             />
 
