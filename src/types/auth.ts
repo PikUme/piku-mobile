@@ -4,10 +4,19 @@ export interface AuthUser {
   nickname: string;
   avatar?: string;
   avatarUrl?: string;
+  avatarPath?: string;
+}
+
+export interface AuthTokens {
+  tokenType: string;
+  accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresAt: number;
+  refreshTokenExpiresAt: number;
 }
 
 export interface AuthSession {
-  accessToken: string;
+  tokens: AuthTokens;
   user: AuthUser;
 }
 

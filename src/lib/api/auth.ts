@@ -23,12 +23,18 @@ const LOCAL_MOCK_LOGIN = {
   email: 'test@gmail.com',
   password: '1',
   session: {
-    accessToken: 'local-mock-access-token',
     user: {
       id: 'user-1',
       email: 'test@gmail.com',
       nickname: 'test',
       avatar: '',
+    },
+    tokens: {
+      tokenType: 'Bearer',
+      accessToken: 'local-mock-access-token',
+      refreshToken: 'local-mock-refresh-token',
+      accessTokenExpiresAt: Date.now() + 3_600_000,
+      refreshTokenExpiresAt: Date.now() + 604_800_000,
     },
   },
 } satisfies {
@@ -112,8 +118,14 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
     }
 
     return {
-      accessToken,
       user: normalizeAuthUser(user),
+      tokens: {
+        tokenType: 'Bearer',
+        accessToken,
+        refreshToken: '',
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+        refreshTokenExpiresAt: Date.now(),
+      },
     };
   } catch (error) {
     if (isRecoverableLocalNetworkError(error)) {

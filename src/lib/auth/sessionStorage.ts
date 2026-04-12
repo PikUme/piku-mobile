@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-import type { AuthSession, AuthUser } from '@/types/auth';
+import type { AuthSession, AuthTokens, AuthUser } from '@/types/auth';
 
 const AUTH_SESSION_KEY = 'pikume.auth.session';
 const DEVICE_ID_KEY = 'pikume.device.id';
@@ -29,7 +29,12 @@ export async function getAuthSession(): Promise<AuthSession | null> {
 
 export async function getAccessToken() {
   const session = await getAuthSession();
-  return session?.accessToken ?? null;
+  return session?.tokens.accessToken ?? null;
+}
+
+export async function getRefreshToken() {
+  const session = await getAuthSession();
+  return session?.tokens.refreshToken ?? null;
 }
 
 export async function updateStoredUser(user: AuthUser) {
@@ -41,6 +46,18 @@ export async function updateStoredUser(user: AuthUser) {
   await persistAuthSession({
     ...session,
     user,
+  });
+}
+
+export async function updateStoredTokens(tokens: AuthTokens) {
+  const session = await getAuthSession();
+  if (!session) {
+    return;
+  }
+
+  await persistAuthSession({
+    ...session,
+    tokens,
   });
 }
 

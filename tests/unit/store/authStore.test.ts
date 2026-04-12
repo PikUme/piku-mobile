@@ -24,11 +24,17 @@ describe('authStore', () => {
 
   it('logs in and restores the stored session', async () => {
     await useAuthStore.getState().login({
-      accessToken: 'token-1',
       user: {
         id: 'user-1',
         email: 'tester@example.com',
         nickname: 'tester',
+      },
+      tokens: {
+        tokenType: 'Bearer',
+        accessToken: 'token-1',
+        refreshToken: 'refresh-1',
+        accessTokenExpiresAt: 1_800_000_000_000,
+        refreshTokenExpiresAt: 1_800_604_800_000,
       },
     });
 
@@ -55,13 +61,19 @@ describe('authStore', () => {
     await SecureStore.setItemAsync(
       'pikume.auth.session',
       JSON.stringify({
-        accessToken: 'token-1',
         user: {
           id: 'user-1',
           email: 'tester@example.com',
           nickname: 'tester',
           avatar: 'http://localhost:8080/characters/fixed/base_image_1.png',
           avatarUrl: 'characters/fixed/base_image_1.png',
+        },
+        tokens: {
+          tokenType: 'Bearer',
+          accessToken: 'token-1',
+          refreshToken: 'refresh-1',
+          accessTokenExpiresAt: 1_800_000_000_000,
+          refreshTokenExpiresAt: 1_800_604_800_000,
         },
       }),
     );
@@ -75,11 +87,17 @@ describe('authStore', () => {
 
   it('clears the session on logout', async () => {
     await useAuthStore.getState().login({
-      accessToken: 'token-1',
       user: {
         id: 'user-1',
         email: 'tester@example.com',
         nickname: 'tester',
+      },
+      tokens: {
+        tokenType: 'Bearer',
+        accessToken: 'token-1',
+        refreshToken: 'refresh-1',
+        accessTokenExpiresAt: 1_800_000_000_000,
+        refreshTokenExpiresAt: 1_800_604_800_000,
       },
     });
 
