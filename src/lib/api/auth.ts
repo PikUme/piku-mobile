@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api/client';
-import { getOrCreateDeviceId } from '@/lib/auth/sessionStorage';
+import { getOrCreateDeviceId, getRefreshToken } from '@/lib/auth/sessionStorage';
 import { normalizeAuthUser } from '@/lib/auth/normalizeAuthUser';
 import { env } from '@/lib/env';
 import type { ApiError } from '@/lib/api/errors';
@@ -372,5 +372,15 @@ export async function resetPassword(payload: PasswordResetPayload) {
 }
 
 export async function logout() {
-  await apiClient.post('/auth/logout');
+  const refreshToken = await getRefreshToken();
+
+  if (!refreshToken) {
+    return { message: '로그아웃 완료' };
+  }
+
+  const response = await apiClient.post('/mobile/auth/logout', {
+    refreshToken,
+  });
+
+  return response.data;
 }

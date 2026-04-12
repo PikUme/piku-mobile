@@ -21,7 +21,8 @@ jest.mock('expo-constants', () => ({
 }));
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (callback: () => void | (() => void)) => {
-    callback();
+    const React = require('react');
+    React.useEffect(() => callback(), [callback]);
   },
 }));
 
@@ -39,6 +40,16 @@ jest.mock('expo-notifications', () => ({
 }));
 
 describe('SettingsScreen', () => {
+  async function renderSettingsScreen() {
+    const screen = renderWithProviders(<SettingsScreen />);
+
+    await waitFor(() =>
+      expect(screen.queryByText('설정 정보를 불러오는 중입니다.')).toBeNull(),
+    );
+
+    return screen;
+  }
+
   beforeEach(() => {
     (SecureStore as typeof SecureStore & { __reset: () => void }).__reset();
     routerMock.replace.mockClear();
@@ -67,7 +78,7 @@ describe('SettingsScreen', () => {
   });
 
   it('renders app version and push permission status', async () => {
-    const screen = renderWithProviders(<SettingsScreen />);
+    const screen = await renderSettingsScreen();
 
     await waitFor(() => expect(screen.getByTestId('settings-app-version')).toBeTruthy());
     expect(screen.getByText('0.1.0')).toBeTruthy();
@@ -75,7 +86,7 @@ describe('SettingsScreen', () => {
   });
 
   it('opens the feedback screen from the support section', async () => {
-    const screen = renderWithProviders(<SettingsScreen />);
+    const screen = await renderSettingsScreen();
 
     await waitFor(() => expect(screen.getByTestId('settings-feedback-row')).toBeTruthy());
     fireEvent.press(screen.getByTestId('settings-feedback-row'));
@@ -84,7 +95,7 @@ describe('SettingsScreen', () => {
   });
 
   it('renders the diary reminder card and opens the reminder settings screen', async () => {
-    const screen = renderWithProviders(<SettingsScreen />);
+    const screen = await renderSettingsScreen();
 
     await waitFor(() => expect(screen.getByTestId('settings-reminder-card')).toBeTruthy());
     expect(screen.getByText('오전')).toBeTruthy();
@@ -99,7 +110,7 @@ describe('SettingsScreen', () => {
   });
 
   it('opens reminder settings when pressing the reminder summary area', async () => {
-    const screen = renderWithProviders(<SettingsScreen />);
+    const screen = await renderSettingsScreen();
 
     await waitFor(() =>
       expect(screen.getByTestId('settings-reminder-summary').props.children).toMatch(/^내일-/),
@@ -114,7 +125,7 @@ describe('SettingsScreen', () => {
       .spyOn(push, 'requestPushPermission')
       .mockImplementation(async () => 'granted' as ExpoNotifications.PermissionStatus);
 
-    const screen = renderWithProviders(<SettingsScreen />);
+    const screen = await renderSettingsScreen();
 
     await waitFor(() => expect(screen.getByTestId('settings-reminder-toggle')).toBeTruthy());
     fireEvent.press(screen.getByTestId('settings-reminder-toggle'));
@@ -140,7 +151,7 @@ describe('SettingsScreen', () => {
       },
     );
 
-    const screen = renderWithProviders(<SettingsScreen />);
+    const screen = await renderSettingsScreen();
 
     await waitFor(() => expect(screen.getByTestId('settings-reminder-toggle')).toBeTruthy());
     fireEvent.press(screen.getByTestId('settings-reminder-toggle'));
@@ -168,7 +179,7 @@ describe('SettingsScreen', () => {
       .mockRejectedValue(new Error('지나간 시간은 설정할 수 없습니다. 미래 시점을 선택해주세요.'));
     const alertSpy = jest.spyOn(feedback, 'showAlert').mockImplementation(() => undefined);
 
-    const screen = renderWithProviders(<SettingsScreen />);
+    const screen = await renderSettingsScreen();
 
     await waitFor(() => expect(screen.getByTestId('settings-reminder-toggle')).toBeTruthy());
     fireEvent.press(screen.getByTestId('settings-reminder-toggle'));
@@ -185,14 +196,33 @@ describe('SettingsScreen', () => {
   });
 
   it('logs out, clears unread count, and returns to home', async () => {
-    jest.spyOn(authApi, 'logout').mockResolvedValue();
+    jest.spyOn(authApi, 'logout').mockResolvedValue({ message: '로그아웃 완료' });
     jest.spyOn(feedback, 'showConfirm').mockImplementation(
       (_title, _message, onConfirm) => {
         onConfirm();
       },
     );
 
-    const screen = renderWithProviders(<SettingsScreen />);
+    const screen = await renderSettingsScreen();
+
+    await waitFor(() => expect(screen.getByTestId('settings-logout-button')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('settings-logout-button'));
+
+    await waitFor(() => expect(authApi.logout).toHaveBeenCalled());
+    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/'));
+    expect(useAuthStore.getState().isLoggedIn).toBe(false);
+    expect(useNotificationStore.getState().unreadCount).toBe(0);
+  });
+
+  it('still clears local state and returns home when server logout fails', async () => {
+    jest.spyOn(authApi, 'logout').mockRejectedValue(new Error('server logout failed'));
+    jest.spyOn(feedback, 'showConfirm').mockImplementation(
+      (_title, _message, onConfirm) => {
+        onConfirm();
+      },
+    );
+
+    const screen = await renderSettingsScreen();
 
     await waitFor(() => expect(screen.getByTestId('settings-logout-button')).toBeTruthy());
     fireEvent.press(screen.getByTestId('settings-logout-button'));

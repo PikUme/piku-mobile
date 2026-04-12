@@ -1,11 +1,17 @@
 import { apiClient } from '@/lib/api/client';
-import { login, reissue } from '@/lib/api/auth';
+import { login, logout, reissue } from '@/lib/api/auth';
 
 jest.mock('@/lib/auth/sessionStorage', () => ({
   getOrCreateDeviceId: jest.fn().mockResolvedValue('device-1'),
 }));
 
 describe('auth api', () => {
+  const sessionStorage = jest.requireActual('@/lib/auth/sessionStorage') as typeof import('@/lib/auth/sessionStorage');
+
+  beforeEach(async () => {
+    await sessionStorage.clearAuthSession();
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -74,5 +80,34 @@ describe('auth api', () => {
       refreshToken: 'refresh-token',
     });
     expect(result.tokens.accessToken).toBe('reissued-access-token');
+  });
+
+  it('posts refresh token to the mobile logout endpoint when a session exists', async () => {
+    await sessionStorage.persistAuthSession({
+      user: {
+        id: 'user-1',
+        email: 'test@gmail.com',
+        nickname: 'test',
+      },
+      tokens: {
+        tokenType: 'Bearer',
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
+        accessTokenExpiresAt: 1_800_000_000_000,
+        refreshTokenExpiresAt: 1_800_604_800_000,
+      },
+    });
+    jest.spyOn(apiClient, 'post').mockResolvedValue({
+      data: {
+        message: '로그아웃 완료',
+      },
+    });
+
+    const result = await logout();
+
+    expect(apiClient.post).toHaveBeenCalledWith('/mobile/auth/logout', {
+      refreshToken: 'refresh-token',
+    });
+    expect(result).toEqual({ message: '로그아웃 완료' });
   });
 });
