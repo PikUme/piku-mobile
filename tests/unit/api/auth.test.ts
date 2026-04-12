@@ -1,7 +1,9 @@
 import { apiClient } from '@/lib/api/client';
+import { mobileAuthClient } from '@/lib/api/mobileAuth';
 import { login, logout, reissue } from '@/lib/api/auth';
 
 jest.mock('@/lib/auth/sessionStorage', () => ({
+  ...jest.requireActual('@/lib/auth/sessionStorage'),
   getOrCreateDeviceId: jest.fn().mockResolvedValue('device-1'),
 }));
 
@@ -61,7 +63,7 @@ describe('auth api', () => {
   });
 
   it('posts refresh token to the mobile reissue endpoint', async () => {
-    jest.spyOn(apiClient, 'post').mockResolvedValue({
+    jest.spyOn(mobileAuthClient, 'post').mockResolvedValue({
       data: {
         message: '토큰 재발급 성공',
         tokens: {
@@ -76,7 +78,7 @@ describe('auth api', () => {
 
     const result = await reissue('refresh-token');
 
-    expect(apiClient.post).toHaveBeenCalledWith('/mobile/auth/reissue', {
+    expect(mobileAuthClient.post).toHaveBeenCalledWith('/mobile/auth/reissue', {
       refreshToken: 'refresh-token',
     });
     expect(result.tokens.accessToken).toBe('reissued-access-token');

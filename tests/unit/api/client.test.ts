@@ -1,7 +1,7 @@
 import { AxiosHeaders } from 'axios';
 
 import { apiClient } from '@/lib/api/client';
-import * as authApi from '@/lib/api/auth';
+import * as mobileAuthApi from '@/lib/api/mobileAuth';
 import * as sessionStorage from '@/lib/auth/sessionStorage';
 import { useAuthStore } from '@/store/authStore';
 
@@ -151,7 +151,7 @@ describe('apiClient interceptors', () => {
       },
     });
     const updateTokensSpy = jest.spyOn(sessionStorage, 'updateStoredTokens').mockResolvedValue();
-    const reissueSpy = jest.spyOn(authApi, 'reissue').mockResolvedValue({
+    const reissueSpy = jest.spyOn(mobileAuthApi, 'reissueMobileTokens').mockResolvedValue({
       message: '토큰 재발급 성공',
       tokens: {
         tokenType: 'Bearer',
@@ -209,7 +209,7 @@ describe('apiClient interceptors', () => {
       },
     });
     const clearSpy = jest.spyOn(sessionStorage, 'clearAuthSession').mockResolvedValue();
-    jest.spyOn(authApi, 'reissue').mockRejectedValue(
+    jest.spyOn(mobileAuthApi, 'reissueMobileTokens').mockRejectedValue(
       Object.assign(new Error('리프레시 토큰이 유효하지 않습니다.'), {
         status: 401,
         type: 'https://api.pikume.com/problems/security/invalid-refresh-token',

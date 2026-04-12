@@ -1,5 +1,11 @@
 import { apiClient } from '@/lib/api/client';
 import { getOrCreateDeviceId, getRefreshToken } from '@/lib/auth/sessionStorage';
+import {
+  mapMobileTokens,
+  reissueMobileTokens,
+  type MobileAuthTokensResponse,
+  type MobileReissueResponse,
+} from '@/lib/api/mobileAuth';
 import { normalizeAuthUser } from '@/lib/auth/normalizeAuthUser';
 import { env } from '@/lib/env';
 import type { ApiError } from '@/lib/api/errors';
@@ -10,14 +16,6 @@ import type {
   PasswordResetPayload,
   SignupPayload,
 } from '@/types/auth';
-
-interface MobileAuthTokensResponse {
-  tokenType: string;
-  accessToken: string;
-  refreshToken: string;
-  accessTokenExpiresIn: number;
-  refreshTokenExpiresIn: number;
-}
 
 interface MobileAuthResponse {
   message: string;
@@ -31,19 +29,6 @@ interface MobileAuthResponse {
   };
   tokens: MobileAuthTokensResponse;
 }
-
-interface MobileReissueResponse {
-  message: string;
-  tokens: MobileAuthTokensResponse;
-}
-
-export const mapMobileTokens = (tokens: MobileAuthTokensResponse, now = Date.now()) => ({
-  tokenType: tokens.tokenType,
-  accessToken: tokens.accessToken,
-  refreshToken: tokens.refreshToken,
-  accessTokenExpiresAt: now + tokens.accessTokenExpiresIn * 1000,
-  refreshTokenExpiresAt: now + tokens.refreshTokenExpiresIn * 1000,
-});
 
 const LOCAL_MOCK_LOGIN = {
   email: 'test@gmail.com',
@@ -157,11 +142,7 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
 }
 
 export async function reissue(refreshToken: string): Promise<MobileReissueResponse> {
-  const response = await apiClient.post<MobileReissueResponse>('/mobile/auth/reissue', {
-    refreshToken,
-  });
-
-  return response.data;
+  return reissueMobileTokens(refreshToken);
 }
 
 async function localSendSignUpVerificationEmail(email: string) {

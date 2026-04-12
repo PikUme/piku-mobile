@@ -6,7 +6,7 @@ import {
   getAuthSession,
   updateStoredTokens,
 } from '@/lib/auth/sessionStorage';
-import { mapMobileTokens, reissue } from '@/lib/api/auth';
+import { mapMobileTokens, reissueMobileTokens } from '@/lib/api/mobileAuth';
 import { env } from '@/lib/env';
 import { normalizeApiError } from '@/lib/api/errors';
 import { useAuthStore } from '@/store/authStore';
@@ -79,7 +79,7 @@ apiClient.interceptors.response.use(
       }
 
       try {
-        const reissued = await reissue(refreshToken);
+        const reissued = await reissueMobileTokens(refreshToken);
         const nextTokens = mapMobileTokens(reissued.tokens);
         await updateStoredTokens(nextTokens);
 
