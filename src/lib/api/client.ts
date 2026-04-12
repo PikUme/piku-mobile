@@ -1,6 +1,12 @@
-import axios from 'axios';
+import axios, { AxiosHeaders } from 'axios';
 
-import { clearAuthSession, getAccessToken } from '@/lib/auth/sessionStorage';
+import {
+  clearAuthSession,
+  getAccessToken,
+  getAuthSession,
+  updateStoredTokens,
+} from '@/lib/auth/sessionStorage';
+import { mapMobileTokens, reissue } from '@/lib/api/auth';
 import { env } from '@/lib/env';
 import { normalizeApiError } from '@/lib/api/errors';
 import { useAuthStore } from '@/store/authStore';
@@ -26,6 +32,12 @@ export const apiClient = axios.create({
   },
 });
 
+type RetryableRequestConfig = {
+  url?: string;
+  headers?: AxiosHeaders;
+  _retry?: boolean;
+};
+
 apiClient.interceptors.request.use(async (config) => {
   if (!config.url || PUBLIC_AUTH_PATHS.has(config.url)) {
     return config;
@@ -45,9 +57,51 @@ apiClient.interceptors.response.use(
   async (error) => {
     const normalizedError = normalizeApiError(error);
     const isAuthFailure = normalizedError.status === 401;
+    const originalConfig = error?.config as RetryableRequestConfig | undefined;
     const isPublicAuthRequest =
-      typeof error?.config?.url === 'string' &&
-      PUBLIC_AUTH_PATHS.has(error.config.url);
+      typeof originalConfig?.url === 'string' && PUBLIC_AUTH_PATHS.has(originalConfig.url);
+
+    if (isAuthFailure && !isPublicAuthRequest && originalConfig && !originalConfig._retry) {
+      originalConfig._retry = true;
+
+      const currentSession = await getAuthSession();
+      const refreshToken = currentSession?.tokens.refreshToken;
+
+      if (!refreshToken) {
+        await clearAuthSession();
+        useAuthStore.setState({
+          isHydrated: true,
+          isLoggedIn: false,
+          user: null,
+        });
+
+        return Promise.reject(normalizedError);
+      }
+
+      try {
+        const reissued = await reissue(refreshToken);
+        const nextTokens = mapMobileTokens(reissued.tokens);
+        await updateStoredTokens(nextTokens);
+
+        const nextHeaders = AxiosHeaders.from(originalConfig.headers ?? {});
+        nextHeaders.set(
+          'Authorization',
+          `${nextTokens.tokenType} ${nextTokens.accessToken}`,
+        );
+        originalConfig.headers = nextHeaders;
+
+        return apiClient.request(originalConfig);
+      } catch {
+        await clearAuthSession();
+        useAuthStore.setState({
+          isHydrated: true,
+          isLoggedIn: false,
+          user: null,
+        });
+
+        return Promise.reject(normalizedError);
+      }
+    }
 
     if (isAuthFailure && !isPublicAuthRequest) {
       await clearAuthSession();

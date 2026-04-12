@@ -1,6 +1,7 @@
 import { AxiosHeaders } from 'axios';
 
 import { apiClient } from '@/lib/api/client';
+import * as authApi from '@/lib/api/auth';
 import * as sessionStorage from '@/lib/auth/sessionStorage';
 import { useAuthStore } from '@/store/authStore';
 
@@ -131,5 +132,113 @@ describe('apiClient interceptors', () => {
 
     expect(clearSpy).not.toHaveBeenCalled();
     expect(useAuthStore.getState().isLoggedIn).toBe(true);
+  });
+
+  it('reissues tokens and retries the original request once on private 401 responses', async () => {
+    jest.spyOn(sessionStorage, 'getAuthSession').mockResolvedValue({
+      user: {
+        id: 'user-1',
+        email: 'test@gmail.com',
+        nickname: 'test',
+        avatar: '',
+      },
+      tokens: {
+        tokenType: 'Bearer',
+        accessToken: 'expired-token',
+        refreshToken: 'refresh-token',
+        accessTokenExpiresAt: 1_800_000_000_000,
+        refreshTokenExpiresAt: 1_800_604_800_000,
+      },
+    });
+    const updateTokensSpy = jest.spyOn(sessionStorage, 'updateStoredTokens').mockResolvedValue();
+    const reissueSpy = jest.spyOn(authApi, 'reissue').mockResolvedValue({
+      message: '토큰 재발급 성공',
+      tokens: {
+        tokenType: 'Bearer',
+        accessToken: 'new-access-token',
+        refreshToken: 'new-refresh-token',
+        accessTokenExpiresIn: 3600,
+        refreshTokenExpiresIn: 604800,
+      },
+    });
+    const requestSpy = jest.spyOn(apiClient, 'request').mockResolvedValue({
+      data: { ok: true },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config: {},
+    });
+
+    const result = await responseErrorHandler({
+      isAxiosError: true,
+      message: 'Unauthorized',
+      code: 'ERR_BAD_REQUEST',
+      config: {
+        url: '/diary',
+        headers: new AxiosHeaders({ Authorization: 'Bearer expired-token' }),
+      },
+      response: {
+        status: 401,
+        data: {
+          type: 'https://api.pikume.com/problems/security/invalid-access-token',
+          detail: '액세스 토큰이 만료되었습니다.',
+        },
+      },
+    });
+
+    expect(reissueSpy).toHaveBeenCalledWith('refresh-token');
+    expect(updateTokensSpy).toHaveBeenCalled();
+    expect(requestSpy).toHaveBeenCalled();
+    expect(result).toMatchObject({ data: { ok: true } });
+  });
+
+  it('clears the session if token reissue fails', async () => {
+    jest.spyOn(sessionStorage, 'getAuthSession').mockResolvedValue({
+      user: {
+        id: 'user-1',
+        email: 'test@gmail.com',
+        nickname: 'test',
+        avatar: '',
+      },
+      tokens: {
+        tokenType: 'Bearer',
+        accessToken: 'expired-token',
+        refreshToken: 'refresh-token',
+        accessTokenExpiresAt: 1_800_000_000_000,
+        refreshTokenExpiresAt: 1_800_604_800_000,
+      },
+    });
+    const clearSpy = jest.spyOn(sessionStorage, 'clearAuthSession').mockResolvedValue();
+    jest.spyOn(authApi, 'reissue').mockRejectedValue(
+      Object.assign(new Error('리프레시 토큰이 유효하지 않습니다.'), {
+        status: 401,
+        type: 'https://api.pikume.com/problems/security/invalid-refresh-token',
+      }),
+    );
+
+    await expect(
+      responseErrorHandler({
+        isAxiosError: true,
+        message: 'Unauthorized',
+        code: 'ERR_BAD_REQUEST',
+        config: {
+          url: '/diary',
+          headers: new AxiosHeaders({ Authorization: 'Bearer expired-token' }),
+        },
+        response: {
+          status: 401,
+          data: {
+            type: 'https://api.pikume.com/problems/security/invalid-access-token',
+            detail: '액세스 토큰이 만료되었습니다.',
+          },
+        },
+      }),
+    ).rejects.toMatchObject({
+      status: 401,
+      message: '액세스 토큰이 만료되었습니다.',
+    });
+
+    expect(clearSpy).toHaveBeenCalled();
+    expect(useAuthStore.getState().isLoggedIn).toBe(false);
   });
 });

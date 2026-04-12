@@ -32,7 +32,12 @@ interface MobileAuthResponse {
   tokens: MobileAuthTokensResponse;
 }
 
-const mapMobileTokens = (tokens: MobileAuthTokensResponse, now = Date.now()) => ({
+interface MobileReissueResponse {
+  message: string;
+  tokens: MobileAuthTokensResponse;
+}
+
+export const mapMobileTokens = (tokens: MobileAuthTokensResponse, now = Date.now()) => ({
   tokenType: tokens.tokenType,
   accessToken: tokens.accessToken,
   refreshToken: tokens.refreshToken,
@@ -149,6 +154,14 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
 
     throw error;
   }
+}
+
+export async function reissue(refreshToken: string): Promise<MobileReissueResponse> {
+  const response = await apiClient.post<MobileReissueResponse>('/mobile/auth/reissue', {
+    refreshToken,
+  });
+
+  return response.data;
 }
 
 async function localSendSignUpVerificationEmail(email: string) {
