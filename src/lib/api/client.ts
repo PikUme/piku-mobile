@@ -7,6 +7,9 @@ import { useAuthStore } from '@/store/authStore';
 
 const PUBLIC_AUTH_PATHS = new Set([
   '/auth/login',
+  '/mobile/auth/login',
+  '/mobile/auth/reissue',
+  '/mobile/auth/logout',
   '/auth/signup',
   '/auth/email-domains',
   '/auth/send-verification/sign-up',

@@ -163,19 +163,22 @@ export const handlers = [
   http.get(`${API_BASE_URL}/auth/email-domains`, () => {
     return HttpResponse.json(['example.com', 'gmail.com', 'naver.com']);
   }),
-  http.post(`${API_BASE_URL}/auth/login`, async () => {
+  http.post(`${API_BASE_URL}/mobile/auth/login`, async () => {
     return HttpResponse.json(
       {
+        message: '로그인 성공',
         user: {
           id: 'user-1',
           email: 'test@gmail.com',
           nickname: 'test',
           avatar: '',
         },
-      },
-      {
-        headers: {
-          authorization: 'Bearer test-access-token',
+        tokens: {
+          tokenType: 'Bearer',
+          accessToken: 'test-access-token',
+          refreshToken: 'test-refresh-token',
+          accessTokenExpiresIn: 3600,
+          refreshTokenExpiresIn: 604800,
         },
       },
     );

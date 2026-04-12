@@ -70,20 +70,23 @@ describe('LoginScreen', () => {
 
   it('normalizes avatarUrl from the login response', async () => {
     server.use(
-      http.post(`${API_BASE_URL}/auth/login`, async () =>
+      http.post(`${API_BASE_URL}/mobile/auth/login`, async () =>
         HttpResponse.json(
           {
+            message: '로그인 성공',
             user: {
               id: 'user-1',
               email: 'test@gmail.com',
               nickname: 'test',
               avatar: '',
-              avatarUrl: 'characters/fixed/cat.png',
+              avatarPath: '/characters/fixed/cat.png',
             },
-          },
-          {
-            headers: {
-              authorization: 'Bearer server-token',
+            tokens: {
+              tokenType: 'Bearer',
+              accessToken: 'server-token',
+              refreshToken: 'server-refresh-token',
+              accessTokenExpiresIn: 3600,
+              refreshTokenExpiresIn: 604800,
             },
           },
         ),
@@ -105,14 +108,14 @@ describe('LoginScreen', () => {
 
   it('shows api error message when credentials are invalid', async () => {
     server.use(
-      http.post(`${API_BASE_URL}/auth/login`, async () =>
+      http.post(`${API_BASE_URL}/mobile/auth/login`, async () =>
         HttpResponse.json(
           {
             type: 'https://api.pikume.com/problems/security/invalid-credentials',
             title: 'Unauthorized',
             status: 401,
             detail: '이메일 또는 비밀번호를 확인해 주세요.',
-            instance: '/api/auth/login',
+            instance: '/api/mobile/auth/login',
           },
           { status: 401 },
         ),

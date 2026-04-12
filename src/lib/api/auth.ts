@@ -11,13 +11,34 @@ import type {
   SignupPayload,
 } from '@/types/auth';
 
-const getBearerToken = (authorizationHeader?: string) => {
-  if (!authorizationHeader?.startsWith('Bearer ')) {
-    throw new Error('Authorization header is missing.');
-  }
+interface MobileAuthTokensResponse {
+  tokenType: string;
+  accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresIn: number;
+  refreshTokenExpiresIn: number;
+}
 
-  return authorizationHeader.slice(7);
-};
+interface MobileAuthResponse {
+  message: string;
+  user: {
+    id: string;
+    email: string;
+    nickname: string;
+    avatar?: string;
+    avatarUrl?: string;
+    avatarPath?: string;
+  };
+  tokens: MobileAuthTokensResponse;
+}
+
+const mapMobileTokens = (tokens: MobileAuthTokensResponse, now = Date.now()) => ({
+  tokenType: tokens.tokenType,
+  accessToken: tokens.accessToken,
+  refreshToken: tokens.refreshToken,
+  accessTokenExpiresAt: now + tokens.accessTokenExpiresIn * 1000,
+  refreshTokenExpiresAt: now + tokens.refreshTokenExpiresIn * 1000,
+});
 
 const LOCAL_MOCK_LOGIN = {
   email: 'test@gmail.com',
@@ -104,28 +125,22 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
 
   try {
     const deviceId = await getOrCreateDeviceId();
-    const response = await apiClient.post('/auth/login', payload, {
+    const response = await apiClient.post<MobileAuthResponse>('/mobile/auth/login', payload, {
       headers: {
         'Device-Id': deviceId,
       },
     });
 
-    const accessToken = getBearerToken(response.headers.authorization);
     const user = response.data?.user;
+    const tokens = response.data?.tokens;
 
-    if (!user) {
-      throw new Error('User payload is missing.');
+    if (!user || !tokens) {
+      throw new Error('Login payload is incomplete.');
     }
 
     return {
       user: normalizeAuthUser(user),
-      tokens: {
-        tokenType: 'Bearer',
-        accessToken,
-        refreshToken: '',
-        accessTokenExpiresAt: Date.now() + 3_600_000,
-        refreshTokenExpiresAt: Date.now(),
-      },
+      tokens: mapMobileTokens(tokens),
     };
   } catch (error) {
     if (isRecoverableLocalNetworkError(error)) {
