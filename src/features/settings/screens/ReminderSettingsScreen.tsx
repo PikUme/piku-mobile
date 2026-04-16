@@ -774,17 +774,18 @@ const styles = StyleSheet.create({
   calendarGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    rowGap: spacing.sm,
   },
   calendarDow: {
-    width: '12.2%',
+    width: '14.2857%',
+    marginBottom: spacing.xs,
     textAlign: 'center',
     ...typography.caption,
     color: '#c8c9cc',
     fontWeight: '700',
   },
   calendarDay: {
-    width: '12.2%',
+    width: '14.2857%',
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.md,

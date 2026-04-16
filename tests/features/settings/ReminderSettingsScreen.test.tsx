@@ -65,6 +65,32 @@ describe('ReminderSettingsScreen', () => {
     await waitFor(() => expect(screen.getByText('내일-4월 7일 (화)')).toBeTruthy());
   });
 
+  it('renders the reminder calendar in a fixed 7-column grid', async () => {
+    const screen = renderWithProviders(<ReminderSettingsScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('reminder-calendar-button')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('reminder-calendar-button'));
+
+    await waitFor(() => expect(screen.getByTestId('reminder-calendar-modal')).toBeTruthy());
+
+    const calendarSaturday = screen
+      .getAllByText('토')
+      .find((node) => node.props.style?.width !== undefined);
+
+    expect(calendarSaturday?.props.style).toEqual(
+      expect.objectContaining({
+        width: '14.2857%',
+      }),
+    );
+    expect(screen.getByTestId('reminder-calendar-day-2026-04-17').props.style).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          width: '14.2857%',
+        }),
+      ]),
+    );
+  });
+
   it('starts weekly selection from the tapped weekday when switching from one-time mode', async () => {
     const screen = renderWithProviders(<ReminderSettingsScreen />);
 
