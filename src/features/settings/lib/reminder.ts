@@ -378,6 +378,13 @@ export function createReminderCalendarView(dateKey: string | null) {
   };
 }
 
+export function createReminderCalendarMonthWeeks(date: Date, today = new Date()) {
+  const days = createReminderCalendarMonthDays(date, today);
+  return Array.from({ length: Math.ceil(days.length / 7) }, (_, index) =>
+    days.slice(index * 7, index * 7 + 7),
+  );
+}
+
 export function createReminderCalendarMonthDays(date: Date, today = new Date()) {
   const currentMonthStart = startOfCalendarMonth(date);
   const firstWeekday = currentMonthStart.getDay();

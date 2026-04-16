@@ -8,7 +8,7 @@ import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { formatFullMonthLabel } from '@/features/home/lib/calendar';
 import {
   DEFAULT_REMINDER_CONFIG,
-  createReminderCalendarMonthDays,
+  createReminderCalendarMonthWeeks,
   createNextTimeState,
   formatReminderSummary,
   getDefaultOneTimeDateKey,
@@ -197,7 +197,7 @@ export function ReminderSettingsScreen() {
   const calendarView = useMemo(
     () => ({
       monthLabel: formatFullMonthLabel(calendarMonth),
-      days: createReminderCalendarMonthDays(calendarMonth),
+      weeks: createReminderCalendarMonthWeeks(calendarMonth),
     }),
     [calendarMonth],
   );
@@ -470,33 +470,49 @@ export function ReminderSettingsScreen() {
               </Pressable>
             </View>
             <View style={styles.calendarGrid}>
-              {['일', '월', '화', '수', '목', '금', '토'].map((day) => (
-                <Text key={day} style={styles.calendarDow}>
-                  {day}
-                </Text>
-              ))}
-              {calendarView.days.map((day) => {
-                const isSelected = day.dateKey === calendarDateKey;
-                return (
-                  <Pressable
-                    key={day.dateKey}
-                    onPress={() => handlePickDate(day.dateKey)}
-                    style={[
-                      styles.calendarDay,
-                      isSelected && styles.calendarDaySelected,
-                    ]}
-                    testID={`reminder-calendar-day-${day.dateKey}`}>
-                    <Text
-                      style={[
-                        styles.calendarDayLabel,
-                        !day.isCurrentMonth && styles.calendarDayMuted,
-                        isSelected && styles.calendarDayLabelSelected,
-                      ]}>
-                      {day.date.getDate()}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              <View style={styles.calendarWeekdayRow} testID="reminder-calendar-weekday-row">
+                {['일', '월', '화', '수', '목', '금', '토'].map((day) => (
+                  <View key={day} style={styles.calendarCell}>
+                    <Text style={styles.calendarDow}>{day}</Text>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.calendarWeeks}>
+                {calendarView.weeks.map((week, weekIndex) => (
+                  <View
+                    key={week[0]?.dateKey ?? `week-${weekIndex}`}
+                    style={styles.calendarWeekRow}
+                    testID={`reminder-calendar-week-${weekIndex}`}>
+                    {week.map((day) => {
+                      const isSelectable = day.isToday || day.isFuture;
+                      const isSelected = day.dateKey === calendarDateKey;
+                      return (
+                        <Pressable
+                          key={day.dateKey}
+                          disabled={!isSelectable}
+                          onPress={() => handlePickDate(day.dateKey)}
+                          style={[
+                            styles.calendarCell,
+                            styles.calendarDay,
+                            !isSelectable && styles.calendarDayDisabled,
+                            isSelected && styles.calendarDaySelected,
+                          ]}
+                          testID={`reminder-calendar-day-${day.dateKey}`}>
+                          <Text
+                            style={[
+                              styles.calendarDayLabel,
+                              !isSelectable && styles.calendarDayDisabledLabel,
+                              !day.isCurrentMonth && styles.calendarDayMuted,
+                              isSelected && styles.calendarDayLabelSelected,
+                            ]}>
+                            {day.date.getDate()}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ))}
+              </View>
             </View>
             <View style={styles.calendarFooter}>
               <Pressable
@@ -772,24 +788,34 @@ const styles = StyleSheet.create({
     color: '#525963',
   },
   calendarGrid: {
+    gap: spacing.sm,
+  },
+  calendarWeekdayRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    rowGap: spacing.sm,
+  },
+  calendarWeeks: {
+    gap: spacing.sm,
+  },
+  calendarWeekRow: {
+    flexDirection: 'row',
+  },
+  calendarCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   calendarDow: {
-    width: '14.2857%',
-    marginBottom: spacing.xs,
     textAlign: 'center',
     ...typography.caption,
     color: '#c8c9cc',
     fontWeight: '700',
   },
   calendarDay: {
-    width: '14.2857%',
-    alignItems: 'center',
-    justifyContent: 'center',
     borderRadius: radius.md,
     paddingVertical: spacing.md,
+  },
+  calendarDayDisabled: {
+    opacity: 0.32,
   },
   calendarDaySelected: {
     backgroundColor: '#8ab7ea',
@@ -797,6 +823,9 @@ const styles = StyleSheet.create({
   calendarDayLabel: {
     ...typography.body,
     color: '#5b6169',
+  },
+  calendarDayDisabledLabel: {
+    color: '#cbd5e1',
   },
   calendarDayMuted: {
     color: '#d1d5db',

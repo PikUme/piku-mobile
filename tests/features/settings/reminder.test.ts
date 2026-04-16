@@ -14,6 +14,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import {
   DEFAULT_REMINDER_CONFIG,
+  createReminderCalendarMonthWeeks,
   createReminderCalendarView,
   createReminderScheduleRequests,
   formatReminderSummary,
@@ -137,5 +138,22 @@ describe('reminder domain', () => {
 
     expect(selectedIndex).toBeGreaterThanOrEqual(0);
     expect(selectedIndex % 7).toBe(5);
+  });
+
+  it('builds reminder calendar as fixed 7-day week rows', () => {
+    const weeks = createReminderCalendarMonthWeeks(new Date(2026, 3, 17), new Date(2026, 3, 6));
+
+    expect(weeks).toHaveLength(5);
+    expect(weeks.every((week) => week.length === 7)).toBe(true);
+    expect(weeks[0]?.map((day) => day.dateKey)).toEqual([
+      '2026-03-29',
+      '2026-03-30',
+      '2026-03-31',
+      '2026-04-01',
+      '2026-04-02',
+      '2026-04-03',
+      '2026-04-04',
+    ]);
+    expect(weeks[2]?.[5]?.dateKey).toBe('2026-04-17');
   });
 });
