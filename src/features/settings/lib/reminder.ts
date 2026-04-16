@@ -3,10 +3,14 @@ import * as SecureStore from 'expo-secure-store';
 
 import {
   addCalendarMonths,
-  createCalendarMonthDays,
+  createCalendarDate,
   formatDateKey,
   formatFullMonthLabel,
+  getDaysInMonth,
+  isFutureCalendarDay,
+  isSameCalendarDay,
   parseDateKey,
+  startOfCalendarMonth,
 } from '@/features/home/lib/calendar';
 
 const REMINDER_STORAGE_KEY = 'pikume.settings.diaryReminder';
@@ -370,8 +374,44 @@ export function createReminderCalendarView(dateKey: string | null) {
   return {
     selectedDate: dateKey,
     monthLabel: formatFullMonthLabel(baseDate),
-    days: createCalendarMonthDays(baseDate, new Date()),
+    days: createReminderCalendarMonthDays(baseDate, new Date()),
   };
+}
+
+export function createReminderCalendarMonthDays(date: Date, today = new Date()) {
+  const currentMonthStart = startOfCalendarMonth(date);
+  const firstWeekday = currentMonthStart.getDay();
+  const monthEndDay = getDaysInMonth(date.getFullYear(), date.getMonth());
+  const currentMonthEnd = createCalendarDate(
+    date.getFullYear(),
+    date.getMonth(),
+    monthEndDay,
+  );
+  const lastWeekday = currentMonthEnd.getDay();
+  const leadingDays = firstWeekday;
+  const trailingDays = 6 - lastWeekday;
+  const totalDays = leadingDays + monthEndDay + trailingDays;
+  const startDate = createCalendarDate(
+    date.getFullYear(),
+    date.getMonth(),
+    1 - leadingDays,
+  );
+
+  return Array.from({ length: totalDays }, (_, index) => {
+    const cellDate = createCalendarDate(
+      startDate.getFullYear(),
+      startDate.getMonth(),
+      startDate.getDate() + index,
+    );
+
+    return {
+      date: cellDate,
+      dateKey: formatDateKey(cellDate),
+      isCurrentMonth: cellDate.getMonth() === date.getMonth(),
+      isToday: isSameCalendarDay(cellDate, today),
+      isFuture: isFutureCalendarDay(cellDate, today),
+    };
+  });
 }
 
 export function getDefaultOneTimeDateKey(now = new Date()) {

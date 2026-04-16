@@ -14,6 +14,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import {
   DEFAULT_REMINDER_CONFIG,
+  createReminderCalendarView,
   createReminderScheduleRequests,
   formatReminderSummary,
   formatReminderTime,
@@ -128,5 +129,13 @@ describe('reminder domain', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('positions one-time reminder dates on a sunday-first grid', () => {
+    const view = createReminderCalendarView('2026-04-17');
+    const selectedIndex = view.days.findIndex((day) => day.dateKey === '2026-04-17');
+
+    expect(selectedIndex).toBeGreaterThanOrEqual(0);
+    expect(selectedIndex % 7).toBe(5);
   });
 });

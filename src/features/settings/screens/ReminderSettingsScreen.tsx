@@ -5,9 +5,10 @@ import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'reac
 
 import { AppHeader } from '@/components/ui/AppHeader';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
-import { createCalendarMonthDays, formatFullMonthLabel } from '@/features/home/lib/calendar';
+import { formatFullMonthLabel } from '@/features/home/lib/calendar';
 import {
   DEFAULT_REMINDER_CONFIG,
+  createReminderCalendarMonthDays,
   createNextTimeState,
   formatReminderSummary,
   getDefaultOneTimeDateKey,
@@ -196,7 +197,7 @@ export function ReminderSettingsScreen() {
   const calendarView = useMemo(
     () => ({
       monthLabel: formatFullMonthLabel(calendarMonth),
-      days: createCalendarMonthDays(calendarMonth),
+      days: createReminderCalendarMonthDays(calendarMonth),
     }),
     [calendarMonth],
   );
