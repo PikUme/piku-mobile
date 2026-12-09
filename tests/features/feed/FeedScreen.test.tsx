@@ -96,6 +96,14 @@ describe('FeedScreen', () => {
     });
     expect(screen.getByTestId('feed-like-button-301')).toBeTruthy();
     expect(screen.getByTestId('feed-like-count-301')).toHaveTextContent('0');
+    expect(screen.getByTestId('feed-like-button-301').props.accessibilityLabel).toBe(
+      '좋아요 0개',
+    );
+    expect(screen.getByTestId('feed-comment-button-301').props.accessibilityLabel).toBe(
+      '댓글 4개',
+    );
+    expect(screen.queryByText('좋아요 0')).toBeNull();
+    expect(screen.queryByText('댓글 4')).toBeNull();
     expect(screen.getByTestId('feed-card-footer-301').props.style).toEqual(
       expect.objectContaining({ flexDirection: 'row', alignItems: 'center' }),
     );
@@ -620,19 +628,132 @@ describe('FeedScreen', () => {
     expect(screen.queryByTestId('feed-end-label')).toBeNull();
   });
 
-  it('updates image position label when the carousel is swiped', async () => {
+  it.each([
+    {
+      imageCount: 3,
+      visibleIndexesByPosition: [
+        [0, 1, 2],
+        [0, 1, 2],
+        [0, 1, 2],
+      ],
+    },
+    {
+      imageCount: 5,
+      visibleIndexesByPosition: [
+        [0, 1, 2, 3, 4],
+        [0, 1, 2, 3, 4],
+        [0, 1, 2, 3, 4],
+        [0, 1, 2, 3, 4],
+        [0, 1, 2, 3, 4],
+      ],
+    },
+    {
+      imageCount: 6,
+      visibleIndexesByPosition: [
+        [0, 1, 2, 3, 4],
+        [0, 1, 2, 3, 4],
+        [0, 1, 2, 3, 4],
+        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5],
+      ],
+    },
+    {
+      imageCount: 10,
+      visibleIndexesByPosition: [
+        [0, 1, 2, 3, 4],
+        [0, 1, 2, 3, 4],
+        [0, 1, 2, 3, 4],
+        [1, 2, 3, 4, 5],
+        [2, 3, 4, 5, 6],
+        [3, 4, 5, 6, 7],
+        [4, 5, 6, 7, 8],
+        [5, 6, 7, 8, 9],
+        [5, 6, 7, 8, 9],
+        [5, 6, 7, 8, 9],
+      ],
+    },
+  ])(
+    'shows a five-dot window with correct sizes and accessible position for $imageCount images',
+    async ({ imageCount, visibleIndexesByPosition }) => {
+      server.use(
+        http.get(`${API_BASE_URL}/diary`, () =>
+          HttpResponse.json({
+            items: [
+              buildFeedItem(777, {
+                imgUrls: Array.from(
+                  { length: imageCount },
+                  (_, index) =>
+                    `https://picsum.photos/seed/feed-test-777-${index + 1}/640/640`,
+                ),
+              }),
+            ],
+            nextCursor: null,
+            hasNext: false,
+          }),
+        ),
+      );
+
+      const screen = renderWithProviders(<FeedScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('feed-card-777')).toBeTruthy());
+      expect(screen.queryByTestId('feed-image-pagination-label-777')).toBeNull();
+      expect(screen.getAllByTestId(/^feed-card-open-777(?:-\d+)?$/)).toHaveLength(imageCount);
+
+      const swipeToIndex = (index: number) => {
+        fireEvent(screen.getByTestId('feed-image-carousel-777'), 'momentumScrollEnd', {
+          nativeEvent: {
+            layoutMeasurement: { width: 320, height: 320 },
+            contentOffset: { x: 320 * index, y: 0 },
+          },
+        });
+      };
+      const expectPosition = (activeIndex: number) => {
+        const visibleIndexes = visibleIndexesByPosition[activeIndex];
+        const dots = screen.getAllByTestId(/^feed-image-pagination-dot-777-/);
+        expect(dots.map((dot) => dot.props.testID)).toEqual(
+          visibleIndexes.map((index) => `feed-image-pagination-dot-777-${index}`),
+        );
+        expect(
+          dots.filter((dot) =>
+            dot.props.style.some((style: { width?: number }) => style.width === 18),
+          ),
+        ).toHaveLength(1);
+
+        visibleIndexes.forEach((dotIndex, slot) => {
+          const isActive = dotIndex === activeIndex;
+          const hasImagesBefore = visibleIndexes[0] > 0;
+          const hasImagesAfter = visibleIndexes[visibleIndexes.length - 1] < imageCount - 1;
+          const isSmallEnd =
+            !isActive &&
+            ((slot === 0 && hasImagesBefore) ||
+              (slot === visibleIndexes.length - 1 && hasImagesAfter));
+          expect(screen.getByTestId(`feed-image-pagination-dot-777-${dotIndex}`)).toHaveStyle({
+            width: isActive ? 18 : isSmallEnd ? 4 : 7,
+            height: isSmallEnd ? 4 : 7,
+          });
+        });
+        expect(screen.getByTestId('feed-image-pagination-777').props.accessibilityLabel).toBe(
+          `이미지 ${activeIndex + 1} / ${imageCount}`,
+        );
+      };
+
+      const positionsToCheck = [
+        ...Array.from({ length: imageCount }, (_, index) => index),
+        ...Array.from({ length: imageCount }, (_, index) => imageCount - index - 1),
+      ];
+      positionsToCheck.forEach((index) => {
+        swipeToIndex(index);
+        expectPosition(index);
+      });
+    },
+  );
+
+  it('hides image pagination for zero or one image', async () => {
     server.use(
       http.get(`${API_BASE_URL}/diary`, () =>
         HttpResponse.json({
-          items: [
-            buildFeedItem(777, {
-              imgUrls: [
-                'https://picsum.photos/seed/feed-test-777-1/640/640',
-                'https://picsum.photos/seed/feed-test-777-2/640/640',
-                'https://picsum.photos/seed/feed-test-777-3/640/640',
-              ],
-            }),
-          ],
+          items: [buildFeedItem(780, { imgUrls: [] }), buildFeedItem(781)],
           nextCursor: null,
           hasNext: false,
         }),
@@ -641,25 +762,9 @@ describe('FeedScreen', () => {
 
     const screen = renderWithProviders(<FeedScreen />);
 
-    await waitFor(() => expect(screen.getByTestId('feed-card-777')).toBeTruthy());
-    expect(screen.getByTestId('feed-image-pagination-label-777').props.children).toEqual([
-      1,
-      ' / ',
-      3,
-    ]);
-
-    fireEvent(screen.getByTestId('feed-image-carousel-777'), 'momentumScrollEnd', {
-      nativeEvent: {
-        layoutMeasurement: { width: 320, height: 320 },
-        contentOffset: { x: 320, y: 0 },
-      },
-    });
-
-    expect(screen.getByTestId('feed-image-pagination-label-777').props.children).toEqual([
-      2,
-      ' / ',
-      3,
-    ]);
+    await waitFor(() => expect(screen.getByTestId('feed-card-781')).toBeTruthy());
+    expect(screen.queryByTestId('feed-image-pagination-780')).toBeNull();
+    expect(screen.queryByTestId('feed-image-pagination-781')).toBeNull();
   });
 
   it('hides the floating header on downward scroll and shows it again on upward scroll', async () => {
