@@ -51,6 +51,12 @@ export function FeedCard({
   const { width } = useWindowDimensions();
   const imageSize = mediaWidth || Math.max(width - spacing['2xl'] * 2, 280);
   const collapsedPreviewText = post.content.replace(/\s+/g, ' ').trim();
+  const paginationCount = Math.min(post.imgUrls.length, 5);
+  const paginationStart = Math.min(
+    Math.max(currentImageIndex - 2, 0),
+    post.imgUrls.length - paginationCount,
+  );
+  const paginationEnd = paginationStart + paginationCount;
 
   // The feed API masks anonymous authors with a null userId.
   const isAnonymousAuthor = post.status === 'ANONYMOUS' || post.userId === null;
@@ -194,10 +200,31 @@ export function FeedCard({
           </Pressable>
         )}
         {post.imgUrls.length > 1 ? (
-          <View style={styles.paginationRow} testID={`feed-image-pagination-${post.diaryId}`}>
-            <Text style={styles.paginationLabel} testID={`feed-image-pagination-label-${post.diaryId}`}>
-              {currentImageIndex + 1} / {post.imgUrls.length}
-            </Text>
+          <View
+            accessible
+            accessibilityLabel={`이미지 ${currentImageIndex + 1} / ${post.imgUrls.length}`}
+            style={styles.paginationRow}
+            testID={`feed-image-pagination-${post.diaryId}`}>
+            {Array.from({ length: paginationCount }, (_, dotOffset) => {
+              const imageIndex = paginationStart + dotOffset;
+              const isActive = imageIndex === currentImageIndex;
+              const isSmallBoundary =
+                !isActive &&
+                ((dotOffset === 0 && paginationStart > 0) ||
+                  (dotOffset === paginationCount - 1 && paginationEnd < post.imgUrls.length));
+
+              return (
+                <View
+                  key={`${post.diaryId}-pagination-${imageIndex}`}
+                  style={[
+                    styles.paginationDot,
+                    isSmallBoundary && styles.paginationDotSmall,
+                    isActive && styles.paginationDotActive,
+                  ]}
+                  testID={`feed-image-pagination-dot-${post.diaryId}-${imageIndex}`}
+                />
+              );
+            })}
           </View>
         ) : null}
       </View>
@@ -373,14 +400,25 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   paginationRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: spacing.xs,
     paddingTop: spacing.sm,
   },
-  paginationLabel: {
-    ...typography.caption,
-    color: colors.mutedText,
-    fontWeight: '700',
+  paginationDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radius.pill,
+    backgroundColor: colors.border,
+  },
+  paginationDotSmall: {
+    width: 4,
+    height: 4,
+  },
+  paginationDotActive: {
+    width: 18,
+    backgroundColor: colors.primary,
   },
   footer: {
     flexDirection: 'row',
