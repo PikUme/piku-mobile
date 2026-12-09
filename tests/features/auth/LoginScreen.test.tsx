@@ -272,7 +272,7 @@ describe('LoginScreen', () => {
       expect(screen.getByTestId('login-error-banner')).toBeTruthy(),
     );
     expect(
-      screen.getByText('이메일 또는 비밀번호가 올바르지 않습니다.'),
+      screen.getByText('이메일 또는 비밀번호를 확인해 주세요.'),
     ).toBeTruthy();
     expect(useAuthStore.getState().isLoggedIn).toBe(false);
   });

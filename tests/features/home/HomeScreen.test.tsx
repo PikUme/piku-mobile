@@ -164,7 +164,17 @@ describe('HomeScreen', () => {
     const futureMonth = addCalendarMonths(currentMonth, 1);
 
     fireEvent.press(screen.getByTestId('home-month-picker-toggle'));
-    fireEvent.press(screen.getByTestId(`home-month-option-${futureMonth.getMonth() + 1}`));
+    if (futureMonth.getFullYear() > currentMonth.getFullYear()) {
+      const nextYearButton = screen.getByTestId('home-month-picker-next-year');
+      expect(nextYearButton).toBeDisabled();
+      fireEvent.press(nextYearButton);
+    } else {
+      const futureMonthButton = screen.getByTestId(
+        `home-month-option-${futureMonth.getMonth() + 1}`,
+      );
+      expect(futureMonthButton).toBeDisabled();
+      fireEvent.press(futureMonthButton);
+    }
     fireEvent.press(screen.getByTestId('home-month-picker-confirm'));
 
     expect(screen.getByTestId('home-month-label').props.children).toBe(

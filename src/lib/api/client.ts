@@ -138,8 +138,7 @@ apiClient.interceptors.response.use(
     )
       throw normalized;
     const businessFailure =
-      normalized.serverCode === 'INVALID_CREDENTIALS' ||
-      normalized.serverCode === 'GOOGLE_INVALID_IDENTITY';
+      normalized.serverCode === 'INVALID_CREDENTIALS';
     if (normalized.status !== 401 || businessFailure || !config)
       throw normalized;
     if (
