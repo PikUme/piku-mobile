@@ -254,10 +254,7 @@ export function AppBottomTabBar({
             }}
             title="설정"
           />
-          <ListItemCard
-            onPress={handleLogout}
-            title="로그아웃"
-          />
+          <ListItemCard onPress={handleLogout} title="로그아웃" />
         </View>
       </BottomSheet>
     </>
