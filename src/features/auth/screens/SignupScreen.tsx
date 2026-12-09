@@ -29,6 +29,7 @@ import {
 } from '@/lib/auth/emailVerification';
 import {
   getAllowedEmailDomains,
+  reserveSignUpNickname,
   sendSignUpVerificationEmail,
   signup,
   verifyEmailCode,
@@ -43,6 +44,15 @@ type EmailVerificationProof = {
   token: string;
   email: string;
   generation: number;
+  expiresAt: number;
+};
+
+type NicknameReservation = {
+  nickname: string;
+  email: string;
+  token: string;
+  emailGeneration: number;
+  verificationCycle: number;
   expiresAt: number;
 };
 
@@ -148,6 +158,8 @@ export function SignupScreen() {
   const emailRef = useRef(INITIAL_VALUES.email);
   const emailGenerationRef = useRef(0);
   const verificationCycleRef = useRef(0);
+  const reservationAttemptRef = useRef(0);
+  const activeReservationAttemptRef = useRef<number | null>(null);
   const signupAttemptRef = useRef(0);
   const activeSignupAttemptRef = useRef<number | null>(null);
   const sendAttemptRef = useRef(0);
@@ -169,10 +181,24 @@ export function SignupScreen() {
   const [clockNow, setClockNow] = useState(Date.now());
   const [emailVerificationProof, setEmailVerificationProof] =
     useState<EmailVerificationProof | null>(null);
+  const [nicknameReservation, setNicknameReservation] =
+    useState<NicknameReservation | null>(null);
+  const [isReservingNickname, setIsReservingNickname] = useState(false);
   const [agreements, setAgreements] = useState<Agreements>(INITIAL_AGREEMENTS);
   const [modalType, setModalType] = useState<ModalType>(null);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [isPasswordConfirmVisible, setIsPasswordConfirmVisible] = useState(false);
+
+  const cancelNicknameReservationRequest = useCallback(() => {
+    reservationAttemptRef.current += 1;
+    activeReservationAttemptRef.current = null;
+    setIsReservingNickname(false);
+  }, []);
+
+  const invalidateNicknameReservation = useCallback(() => {
+    cancelNicknameReservationRequest();
+    setNicknameReservation(null);
+  }, [cancelNicknameReservationRequest]);
 
   const resetVerification = useCallback((notice?: string, nextResendAvailableAt?: number | null) => {
     emailGenerationRef.current += 1;
@@ -180,6 +206,7 @@ export function SignupScreen() {
     signupAttemptRef.current += 1;
     activeSignupAttemptRef.current = null;
     activeSendAttemptRef.current = null;
+    invalidateNicknameReservation();
     setIsSendingVerification(false);
     setIsVerifyingCode(false);
     setIsLoading(false);
@@ -193,7 +220,7 @@ export function SignupScreen() {
     }
     setValues((prev) => ({ ...prev, verificationCode: '' }));
     if (notice) setMessage(notice);
-  }, []);
+  }, [invalidateNicknameReservation]);
 
   useFocusEffect(
     useCallback(() => () => resetVerification(), [resetVerification]),
@@ -216,16 +243,22 @@ export function SignupScreen() {
   }, [emailVerificationProof, isLoading, resetVerification, verificationCodeExpiresAt]);
 
   useEffect(() => {
-    if (resendAvailableAt === null) return;
+    if (resendAvailableAt === null && nicknameReservation === null) return;
     const updateClock = () => {
       const now = Date.now();
       setClockNow(now);
-      if (now >= resendAvailableAt) setResendAvailableAt(null);
+      if (resendAvailableAt !== null && now >= resendAvailableAt) {
+        setResendAvailableAt(null);
+      }
+      if (nicknameReservation && now >= nicknameReservation.expiresAt) {
+        setNicknameReservation(null);
+      setMessage('닉네임 예약 시간이 끝났습니다. 다시 중복확인할 수 있습니다.');
+      }
     };
     updateClock();
     const interval = setInterval(updateClock, 1000);
     return () => clearInterval(interval);
-  }, [resendAvailableAt]);
+  }, [nicknameReservation, resendAvailableAt]);
 
   useEffect(() => {
     let isMounted = true;
@@ -294,6 +327,7 @@ export function SignupScreen() {
     const previousEmail = emailRef.current;
     if (field === 'email') {
       emailRef.current = value;
+      invalidateNicknameReservation();
       emailGenerationRef.current += 1;
       verificationCycleRef.current += 1;
       signupAttemptRef.current += 1;
@@ -356,6 +390,7 @@ export function SignupScreen() {
     }
 
     if (field === 'nickname') {
+      invalidateNicknameReservation();
       setErrors((prev) => ({
         ...prev,
         nickname: '',
@@ -374,6 +409,89 @@ export function SignupScreen() {
       privacy: next,
     });
   };
+
+  const handleReserveNickname = async () => {
+    if (isLoading) return;
+    const proof = emailVerificationProof;
+    const nickname = values.nickname.trim();
+    if (!nickname) {
+      setErrors((prev) => ({ ...prev, nickname: '닉네임을 입력해주세요.' }));
+      return;
+    }
+    if (!isEmailVerified || !proof) {
+      setMessage('이메일 인증을 완료한 뒤 닉네임을 예약할 수 있습니다.');
+      return;
+    }
+    if (proof.expiresAt <= Date.now()) {
+      resetVerification('이메일 인증이 만료되었습니다. 다시 인증해주세요.');
+      return;
+    }
+
+    const attempt = ++reservationAttemptRef.current;
+    activeReservationAttemptRef.current = attempt;
+    const requestEmailGeneration = emailGenerationRef.current;
+    const requestVerificationCycle = verificationCycleRef.current;
+    const requestEmail = emailRef.current.trim().toLowerCase();
+    const requestToken = proof.token;
+    const isCurrentAttempt = () =>
+      activeReservationAttemptRef.current === attempt &&
+      emailGenerationRef.current === requestEmailGeneration &&
+      verificationCycleRef.current === requestVerificationCycle &&
+      emailRef.current.trim().toLowerCase() === requestEmail &&
+      values.nickname.trim() === nickname &&
+      emailVerificationProof?.token === requestToken;
+
+    setIsReservingNickname(true);
+    setMessage('');
+    setErrors((prev) => ({ ...prev, nickname: '' }));
+    try {
+      const response = await reserveSignUpNickname({
+        emailVerificationToken: requestToken,
+        nickname,
+      });
+      if (!isCurrentAttempt()) return;
+      setNicknameReservation({
+        nickname: response.nickname,
+        email: requestEmail,
+        token: requestToken,
+        emailGeneration: requestEmailGeneration,
+        verificationCycle: requestVerificationCycle,
+        expiresAt: response.expiresAt,
+      });
+      setMessage('닉네임 중복확인이 완료되었습니다.');
+    } catch (error) {
+      if (!isCurrentAttempt()) return;
+      const normalizedError = normalizeApiError(error);
+      if (TOKEN_INVALIDATION_CODES.has(normalizedError.serverCode ?? '')) {
+        resetVerification('이메일 인증이 만료되었거나 사용할 수 없습니다. 다시 인증해주세요.');
+        return;
+      }
+      const nicknameConflict = normalizedError.type === NICKNAME_CONFLICT_TYPE;
+      if (nicknameConflict) {
+        setErrors((prev) => ({ ...prev, nickname: normalizedError.message }));
+      }
+      setMessage(normalizedError.message || '닉네임 중복확인에 실패했습니다.');
+    } finally {
+      if (isCurrentAttempt()) {
+        activeReservationAttemptRef.current = null;
+        setIsReservingNickname(false);
+      }
+    }
+  };
+
+  const isNicknameReserved = Boolean(
+    nicknameReservation &&
+      nicknameReservation.nickname === values.nickname.trim() &&
+      nicknameReservation.email === emailRef.current.trim().toLowerCase() &&
+      nicknameReservation.token === emailVerificationProof?.token &&
+      nicknameReservation.emailGeneration === emailGenerationRef.current &&
+      nicknameReservation.verificationCycle === verificationCycleRef.current &&
+      nicknameReservation.expiresAt > clockNow,
+  );
+  const reservationSecondsRemaining = nicknameReservation
+    ? Math.max(0, Math.ceil((nicknameReservation.expiresAt - clockNow) / 1000))
+    : 0;
+  const reservationCountdown = `${String(Math.floor(reservationSecondsRemaining / 60)).padStart(2, '0')}:${String(reservationSecondsRemaining % 60).padStart(2, '0')}`;
 
   const handleSendVerification = async () => {
     const normalizedEmail = values.email.trim().toLowerCase();
@@ -581,6 +699,7 @@ export function SignupScreen() {
       return;
     }
 
+    cancelNicknameReservationRequest();
     setStep(2);
     setMessage('');
   };
@@ -599,6 +718,8 @@ export function SignupScreen() {
       setMessage('캐릭터를 선택해주세요.');
       return;
     }
+
+    cancelNicknameReservationRequest();
 
     const proof = emailVerificationProof;
     if (
@@ -844,7 +965,48 @@ export function SignupScreen() {
               errorText={errors.nickname || undefined}
               errorTestID="signup-nickname-error"
               leading={<Ionicons color={colors.mutedText} name="person-outline" size={18} />}
+              trailing={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    disabled:
+                      isReservingNickname ||
+                      isLoading ||
+                      isNicknameReserved ||
+                      !isEmailVerified ||
+                      !emailVerificationProof ||
+                      !values.nickname.trim(),
+                  }}
+                  disabled={
+                    isReservingNickname ||
+                    isLoading ||
+                    isNicknameReserved ||
+                    !isEmailVerified ||
+                    !emailVerificationProof ||
+                    !values.nickname.trim()
+                  }
+                  onPress={handleReserveNickname}
+                  style={styles.nicknameReservationButton}
+                  testID="signup-nickname-reserve-button">
+                  <Text style={styles.nicknameReservationButtonText}>
+                    {isReservingNickname
+                      ? '확인 중...'
+                      : isNicknameReserved
+                        ? '확인완료'
+                        : '중복확인'}
+                  </Text>
+                </Pressable>
+              }
             />
+            {isNicknameReserved ? (
+              <Text style={styles.nicknameReservationHint} testID="signup-nickname-reservation-status">
+                닉네임이 {reservationCountdown} 동안 예약되어 있습니다.
+              </Text>
+            ) : (
+              <Text style={styles.nicknameReservationHint}>
+                이메일 인증 후 중복확인하면 닉네임이 3분간 예약됩니다. 선택 사항입니다.
+              </Text>
+            )}
 
             <View style={styles.agreementSection}>
               <Pressable
@@ -972,6 +1134,23 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingTop: spacing.lg,
+  },
+  nicknameReservationButton: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.secondarySoft,
+  },
+  nicknameReservationButtonText: {
+    ...typography.caption,
+    color: colors.secondary,
+    fontWeight: '700',
+  },
+  nicknameReservationHint: {
+    ...typography.caption,
+    color: colors.success,
+    marginTop: -spacing.sm,
   },
   agreementRow: {
     flexDirection: 'row',

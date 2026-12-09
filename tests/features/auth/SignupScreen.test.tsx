@@ -108,6 +108,157 @@ describe('SignupScreen', () => {
     expect(screen.getByTestId('signup-agreement-privacy-view')).toBeTruthy();
   });
 
+  it('reserves a nickname after email verification and clears it when the nickname changes', async () => {
+    const expiresAt = new Date(Date.now() + 180_000).toISOString();
+    let reservationBody: unknown;
+    server.use(
+      http.post(`${API_BASE_URL}/auth/verify-code`, async () =>
+        HttpResponse.json({
+          message: 'verified',
+          emailVerificationToken: 'signup-proof',
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        }),
+      ),
+      http.post(`${API_BASE_URL}/auth/signup/nickname-reservations`, async ({ request }) => {
+        reservationBody = await request.json();
+        return HttpResponse.json({ nickname: 'newbie', expiresAt });
+      }),
+    );
+    const screen = renderScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-email-input')).toBeTruthy());
+    await completeStep1Verification(screen);
+    await waitFor(() => expect(screen.getByText('이메일 인증이 완료되었습니다.')).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId('signup-nickname-input'), 'newbie');
+    expect(screen.getByText('중복확인')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('signup-nickname-reserve-button'));
+
+    await waitFor(() => expect(screen.getByText(/닉네임이 03:00 동안 예약/)).toBeTruthy());
+    expect(screen.getByText('확인완료')).toBeTruthy();
+    expect(screen.getByText('닉네임 중복확인이 완료되었습니다.')).toBeTruthy();
+    expect(reservationBody).toEqual({
+      emailVerificationToken: 'signup-proof',
+      nickname: 'newbie',
+    });
+
+    fireEvent.changeText(screen.getByTestId('signup-nickname-input'), 'another');
+    expect(screen.queryByText(/닉네임이 03:00 동안 예약/)).toBeNull();
+    expect(screen.getByTestId('signup-nickname-reserve-button').props.accessibilityState.disabled).toBe(false);
+  });
+
+  it('clears a nickname reservation when the server expiry time passes', async () => {
+    server.use(
+      http.post(`${API_BASE_URL}/auth/verify-code`, async () =>
+        HttpResponse.json({
+          message: 'verified',
+          emailVerificationToken: 'signup-proof',
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        }),
+      ),
+      http.post(`${API_BASE_URL}/auth/signup/nickname-reservations`, async () =>
+        HttpResponse.json({
+          nickname: 'newbie',
+          expiresAt: new Date(Date.now() + 1_100).toISOString(),
+        }),
+      ),
+    );
+    const screen = renderScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-email-input')).toBeTruthy());
+    await completeStep1Verification(screen);
+    await waitFor(() => expect(screen.getByText('이메일 인증이 완료되었습니다.')).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId('signup-nickname-input'), 'newbie');
+    fireEvent.press(screen.getByTestId('signup-nickname-reserve-button'));
+    await waitFor(() => expect(screen.getByTestId('signup-nickname-reservation-status')).toBeTruthy());
+
+    await waitFor(
+      () => expect(screen.queryByTestId('signup-nickname-reservation-status')).toBeNull(),
+      { timeout: 4_000, interval: 100 },
+    );
+    expect(screen.getByText('닉네임 예약 시간이 끝났습니다. 다시 중복확인할 수 있습니다.')).toBeTruthy();
+    expect(screen.getByTestId('signup-nickname-reserve-button').props.accessibilityState.disabled).toBe(false);
+  });
+
+  it('ignores a nickname reservation response after the nickname changes', async () => {
+    const pendingReservation = createDeferred<{ nickname: string; expiresAt: number }>();
+    const reservationSpy = jest
+      .spyOn(authApi, 'reserveSignUpNickname')
+      .mockReturnValue(pendingReservation.promise);
+    const screen = renderScreen();
+    server.use(
+      http.post(`${API_BASE_URL}/auth/verify-code`, async () =>
+        HttpResponse.json({
+          message: 'verified',
+          emailVerificationToken: 'signup-proof',
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen.getByTestId('signup-email-input')).toBeTruthy());
+    await completeStep1Verification(screen);
+    await waitFor(() => expect(screen.getByText('이메일 인증이 완료되었습니다.')).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId('signup-nickname-input'), 'newbie');
+    fireEvent.press(screen.getByTestId('signup-nickname-reserve-button'));
+    await waitFor(() => expect(reservationSpy).toHaveBeenCalledTimes(1));
+    fireEvent.changeText(screen.getByTestId('signup-nickname-input'), 'another');
+    pendingReservation.resolve({ nickname: 'newbie', expiresAt: Date.now() + 180_000 });
+    await act(async () => pendingReservation.promise);
+
+    expect(screen.queryByTestId('signup-nickname-reservation-status')).toBeNull();
+    expect(screen.getByTestId('signup-nickname-reserve-button').props.accessibilityState.disabled).toBe(false);
+  });
+
+  it('keeps signup success when a pending optional reservation later reports a consumed proof', async () => {
+    const pendingReservation = createDeferred<{ nickname: string; expiresAt: number }>();
+    const pendingSignup = createDeferred<unknown>();
+    const reservationSpy = jest
+      .spyOn(authApi, 'reserveSignUpNickname')
+      .mockReturnValue(pendingReservation.promise);
+    const signupSpy = jest.spyOn(authApi, 'signup').mockReturnValue(pendingSignup.promise);
+    const screen = renderScreen();
+    server.use(
+      http.post(`${API_BASE_URL}/auth/verify-code`, async () =>
+        HttpResponse.json({
+          message: 'verified',
+          emailVerificationToken: 'signup-proof',
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen.getByTestId('signup-email-input')).toBeTruthy());
+    await completeStep1Verification(screen);
+    await waitFor(() => expect(screen.getByText('이메일 인증이 완료되었습니다.')).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId('signup-password-input'), 'password123!');
+    fireEvent.changeText(screen.getByTestId('signup-password-confirm-input'), 'password123!');
+    fireEvent.changeText(screen.getByTestId('signup-nickname-input'), 'newbie');
+    fireEvent.press(screen.getByTestId('signup-agreement-terms'));
+    fireEvent.press(screen.getByTestId('signup-agreement-privacy'));
+    fireEvent.press(screen.getByTestId('signup-nickname-reserve-button'));
+    await waitFor(() => expect(reservationSpy).toHaveBeenCalledTimes(1));
+    fireEvent.press(screen.getByTestId('signup-next-button'));
+    await waitFor(() => expect(screen.getByTestId('signup-character-option-1')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('signup-character-option-1'));
+    fireEvent.press(screen.getByTestId('signup-submit-button'));
+    await waitFor(() => expect(signupSpy).toHaveBeenCalledTimes(1));
+    fireEvent.press(screen.getByTestId('auth-back-button'));
+    await waitFor(() => expect(screen.getByTestId('signup-nickname-reserve-button')).toBeTruthy());
+    expect(screen.getByTestId('signup-nickname-reserve-button').props.accessibilityState.disabled).toBe(true);
+    fireEvent.press(screen.getByTestId('signup-nickname-reserve-button'));
+    expect(reservationSpy).toHaveBeenCalledTimes(1);
+
+    pendingReservation.reject(
+      Object.assign(new Error('이메일 인증 토큰을 사용할 수 없습니다.'), {
+        serverCode: 'TOKEN_ALREADY_USED',
+      }),
+    );
+    await act(async () => pendingReservation.promise.catch(() => undefined));
+
+    expect(screen.getByText('인증완료')).toBeTruthy();
+    pendingSignup.resolve({ message: 'created' });
+    await act(async () => pendingSignup.promise);
+    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/login'));
+
+    expect(routerMock.replace).toHaveBeenCalledTimes(1);
+  });
+
   it('validates disallowed email domains while typing', async () => {
     const screen = renderScreen();
 

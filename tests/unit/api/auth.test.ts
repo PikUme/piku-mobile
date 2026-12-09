@@ -4,6 +4,7 @@ import {
   login,
   logout,
   reissue,
+  reserveSignUpNickname,
   sendSignUpVerificationEmail,
   signup,
   verifyEmailCode,
@@ -226,5 +227,22 @@ describe('auth api', () => {
       nickname: 'tester',
       fixedCharacterId: 1,
     });
+  });
+
+  it('reserves a signup nickname with the email verification proof and parses expiry', async () => {
+    const postSpy = jest.spyOn(apiClient, 'post').mockResolvedValue({
+      data: { nickname: 'tester', expiresAt: '2099-01-01T00:03:00' },
+    });
+
+    const reservation = await reserveSignUpNickname({
+      emailVerificationToken: 'short-lived-token',
+      nickname: ' tester ',
+    });
+
+    expect(postSpy).toHaveBeenCalledWith('/auth/signup/nickname-reservations', {
+      emailVerificationToken: 'short-lived-token',
+      nickname: 'tester',
+    });
+    expect(reservation.expiresAt).toBe(Date.parse('2099-01-01T00:03:00+09:00'));
   });
 });

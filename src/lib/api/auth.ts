@@ -11,6 +11,8 @@ import {
   parseSendSignUpVerificationResponse,
   parseVerifySignUpEmailResponse,
   parseRetryAfterSeconds,
+  requireFutureEmailVerificationDeadline,
+  EmailVerificationProtocolError,
   type SendSignUpVerificationResponse,
   type VerifySignUpEmailResponse,
 } from '@/lib/auth/emailVerification';
@@ -344,6 +346,32 @@ export async function signup(payload: SignupPayload) {
 
     throw error;
   }
+}
+
+export async function reserveSignUpNickname(payload: {
+  emailVerificationToken: string;
+  nickname: string;
+}): Promise<{ nickname: string; expiresAt: number }> {
+  const response = await apiClient.post<unknown>(
+    '/auth/signup/nickname-reservations',
+    {
+      emailVerificationToken: payload.emailVerificationToken,
+      nickname: payload.nickname.trim(),
+    },
+  );
+  const data = response.data;
+  if (
+    typeof data !== 'object' ||
+    data === null ||
+    typeof (data as Record<string, unknown>).nickname !== 'string'
+  ) {
+    throw new EmailVerificationProtocolError('닉네임 예약 응답을 확인할 수 없습니다.');
+  }
+  const reservation = data as { nickname: string; expiresAt?: unknown };
+  return {
+    nickname: reservation.nickname,
+    expiresAt: requireFutureEmailVerificationDeadline(reservation.expiresAt),
+  };
 }
 
 export async function sendPasswordResetVerificationEmail(email: string) {
