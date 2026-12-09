@@ -1,6 +1,11 @@
 import { apiClient } from '@/lib/api/client';
 import { getOrCreateDeviceId } from '@/lib/auth/sessionStorage';
 import { normalizeAuthUser } from '@/lib/auth/normalizeAuthUser';
+import {
+  parseSignupEmailVerificationProof,
+  requireFutureEmailVerificationDeadline,
+  type SignupEmailVerificationProof,
+} from '@/lib/auth/emailVerification';
 import { env } from '@/lib/env';
 import type { ApiError } from '@/lib/api/errors';
 import type {
@@ -148,7 +153,11 @@ async function localVerifyCode({
   }
 
   localVerifiedEmails.add(normalizeEmail(email));
-  return { message: '이메일 인증이 완료되었습니다.' };
+  return {
+    message: '이메일 인증이 완료되었습니다.',
+    emailVerificationToken: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+  };
 }
 
 async function localSignup(payload: SignupPayload) {
@@ -270,6 +279,46 @@ export async function verifyEmailCode(payload: EmailVerificationPayload) {
   }
 }
 
+export async function verifySignUpEmailCode(
+  payload: Omit<EmailVerificationPayload, 'type'>,
+): Promise<SignupEmailVerificationProof> {
+  const response = await verifyEmailCode({ ...payload, type: 'SIGN_UP' });
+  return parseSignupEmailVerificationProof(response);
+}
+
+export async function reserveSignUpNickname(payload: {
+  emailVerificationToken: string;
+  nickname: string;
+}): Promise<{ nickname: string; expiresAt: number }> {
+  if (shouldUseLocalMock) {
+    await Promise.resolve();
+    return {
+      nickname: payload.nickname.trim(),
+      expiresAt: Date.now() + 3 * 60_000,
+    };
+  }
+
+  const response = await apiClient.post<unknown>(
+    '/auth/signup/nickname-reservations',
+    {
+      emailVerificationToken: payload.emailVerificationToken,
+      nickname: payload.nickname.trim(),
+    },
+  );
+  const data = response.data;
+  if (!data || typeof data !== 'object') {
+    throw new Error('닉네임 중복확인 응답이 올바르지 않습니다.');
+  }
+  const value = data as Record<string, unknown>;
+  if (typeof value.nickname !== 'string') {
+    throw new Error('닉네임 중복확인 응답이 올바르지 않습니다.');
+  }
+  return {
+    nickname: value.nickname,
+    expiresAt: requireFutureEmailVerificationDeadline(value.expiresAt),
+  };
+}
+
 export async function signup(payload: SignupPayload) {
   if (shouldUseLocalMock) {
     return localSignup(payload);
@@ -281,6 +330,9 @@ export async function signup(payload: SignupPayload) {
       password: payload.password,
       nickname: payload.nickname.trim(),
       fixedCharacterId: Number(payload.character),
+      ...(payload.emailVerificationToken
+        ? { emailVerificationToken: payload.emailVerificationToken }
+        : {}),
     });
     return response.data;
   } catch (error) {

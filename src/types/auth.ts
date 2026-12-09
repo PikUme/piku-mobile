@@ -36,6 +36,7 @@ export interface SignupPayload {
   password: string;
   nickname: string;
   character: string;
+  emailVerificationToken?: string;
 }
 
 export interface PasswordResetValues {
