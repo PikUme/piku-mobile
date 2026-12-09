@@ -13,6 +13,7 @@ interface AppTextFieldProps extends TextInputProps {
   label?: string;
   helperText?: string;
   errorText?: string;
+  errorTestID?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
 }
@@ -23,6 +24,7 @@ export const AppTextField = forwardRef<TextInput, AppTextFieldProps>(
       label,
       helperText,
       errorText,
+      errorTestID,
       leading,
       trailing,
       editable = true,
@@ -54,7 +56,7 @@ export const AppTextField = forwardRef<TextInput, AppTextFieldProps>(
           {trailing ? <View style={styles.slot}>{trailing}</View> : null}
         </View>
         {errorText ? (
-          <Text style={styles.errorText}>{errorText}</Text>
+          <Text style={styles.errorText} testID={errorTestID}>{errorText}</Text>
         ) : helperText ? (
           <Text style={styles.helperText}>{helperText}</Text>
         ) : null}

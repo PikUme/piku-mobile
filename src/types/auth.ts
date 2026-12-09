@@ -7,8 +7,16 @@ export interface AuthUser {
   avatarPath?: string;
 }
 
-export interface AuthSession {
+export interface AuthTokens {
+  tokenType: string;
   accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresAt: number;
+  refreshTokenExpiresAt: number;
+}
+
+export interface AuthSession {
+  tokens: AuthTokens;
   user: AuthUser;
 }
 
@@ -36,6 +44,7 @@ export interface SignupPayload {
   password: string;
   nickname: string;
   character: string;
+  emailVerificationToken?: string;
 }
 
 export interface PasswordResetValues {

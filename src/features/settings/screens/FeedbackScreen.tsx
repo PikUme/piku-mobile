@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/authStore';
 import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -13,6 +14,10 @@ import { showAlert } from '@/lib/ui/feedback';
 import { colors, radius, spacing, typography } from '@/theme';
 
 export function FeedbackScreen() {
+  return <FeedbackScreenContent />;
+}
+
+function FeedbackScreenContent() {
   const router = useRouter();
   const [content, setContent] = useState('');
   const [image, setImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
@@ -42,6 +47,7 @@ export function FeedbackScreen() {
   };
 
   const handleSubmit = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     if (!content.trim() || isSubmitting) {
       return;
     }

@@ -197,6 +197,7 @@ export function DiaryStoryScreen() {
             setIsActionSheetVisible(false);
             showConfirm('일기 삭제', '정말 이 일기를 삭제하시겠습니까?', () => {
               void (async () => {
+                if (!useAuthStore.getState().isLoggedIn) return;
                 await deleteDiary(diary.diaryId);
                 handleClose();
               })();

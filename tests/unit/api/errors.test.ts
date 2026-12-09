@@ -1,6 +1,38 @@
 import { normalizeApiError } from '@/lib/api/errors';
 
 describe('normalizeApiError', () => {
+  it('prefers problem detail fields and preserves metadata', () => {
+    const error = normalizeApiError({
+      isAxiosError: true,
+      message: 'Request failed',
+      code: 'ERR_BAD_REQUEST',
+      response: {
+        status: 400,
+        data: {
+          type: 'https://api.pikume.com/problems/validation/invalid-request',
+          title: 'Bad Request',
+          status: 400,
+          detail: '요청 값이 올바르지 않습니다.',
+          instance: '/api/diary',
+          fieldErrors: {
+            content: '일기 내용은 비어 있을 수 없습니다.',
+          },
+        },
+      },
+    });
+
+    expect(error).toMatchObject({
+      message: '요청 값이 올바르지 않습니다.',
+      status: 400,
+      code: 'ERR_BAD_REQUEST',
+      type: 'https://api.pikume.com/problems/validation/invalid-request',
+      instance: '/api/diary',
+      fieldErrors: {
+        content: '일기 내용은 비어 있을 수 없습니다.',
+      },
+    });
+  });
+
   it('normalizes axios-shaped errors with status and message', () => {
     const error = normalizeApiError({
       isAxiosError: true,
@@ -21,6 +53,29 @@ describe('normalizeApiError', () => {
     });
   });
 
+  it('preserves server resend time and parses Retry-After seconds', () => {
+    const error = normalizeApiError({
+      isAxiosError: true,
+      message: 'Request failed',
+      response: {
+        status: 429,
+        data: {
+          status: 429,
+          code: 'RATE_LIMITED',
+          resendAvailableAt: '2026-10-05T00:01:00',
+        },
+        headers: { 'retry-after': '1.2' },
+      },
+    });
+
+    expect(error).toMatchObject({
+      status: 429,
+      serverCode: 'RATE_LIMITED',
+      resendAvailableAt: '2026-10-05T00:01:00',
+      retryAfterSeconds: 2,
+    });
+  });
+
   it('falls back to status and message from the common response body', () => {
     const error = normalizeApiError({
       isAxiosError: true,
@@ -29,7 +84,7 @@ describe('normalizeApiError', () => {
       response: {
         data: {
           status: 401,
-          message: '이메일 또는 비밀번호를 확인해 주세요.',
+          detail: '이메일 또는 비밀번호를 확인해 주세요.',
         },
       },
     });

@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/authStore';
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 
@@ -138,3 +139,5 @@ describe('ProfileCalendarScreen', () => {
     });
   });
 });
+
+beforeEach(() => useAuthStore.setState({ isHydrated: true, isLoggedIn: true, user: { id: 'user-1', email: 'test@example.com', nickname: 'test' } }));

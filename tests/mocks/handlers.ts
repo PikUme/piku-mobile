@@ -163,31 +163,34 @@ export const handlers = [
   http.get(`${API_BASE_URL}/auth/email-domains`, () => {
     return HttpResponse.json(['example.com', 'gmail.com', 'naver.com']);
   }),
-  http.post(`${API_BASE_URL}/auth/login`, async () => {
+  http.post(`${API_BASE_URL}/mobile/auth/login`, async () => {
     return HttpResponse.json(
       {
+        message: '로그인 성공',
         user: {
           id: 'user-1',
           email: 'test@gmail.com',
           nickname: 'test',
           avatar: '',
         },
-      },
-      {
-        headers: {
-          authorization: 'Bearer test-access-token',
+        tokens: {
+          tokenType: 'Bearer',
+          accessToken: 'test-access-token',
+          refreshToken: 'test-refresh-token',
+          accessTokenExpiresIn: 3600,
+          refreshTokenExpiresIn: 604800,
         },
       },
     );
   }),
   http.post(`${API_BASE_URL}/auth/send-verification/sign-up`, async () => {
-    return HttpResponse.json('회원가입 인증 이메일이 발송되었습니다.');
+    return HttpResponse.json({ message: '회원가입 인증 이메일이 발송되었습니다.' });
   }),
   http.post(`${API_BASE_URL}/auth/send-verification/password-reset`, async () => {
     return HttpResponse.json('비밀번호 재설정 인증 이메일이 발송되었습니다.');
   }),
   http.post(`${API_BASE_URL}/auth/verify-code`, async () => {
-    return HttpResponse.json('이메일 인증이 완료되었습니다.');
+    return HttpResponse.json({ message: '이메일 인증이 완료되었습니다.' });
   }),
   http.post(`${API_BASE_URL}/auth/signup`, async () => {
     return HttpResponse.text('회원가입 성공', { status: 201 });

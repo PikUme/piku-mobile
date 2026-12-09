@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/authStore';
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -48,6 +49,10 @@ function flattenRequestPages(pages: PaginatedFriendRequestsResponse[] = []) {
 }
 
 export function FriendsScreen() {
+  return <FriendsScreenContent />;
+}
+
+function FriendsScreenContent() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<FriendsTab>('friends');
   const [acceptedRequests, setAcceptedRequests] = useState<FriendRequest[]>([]);
@@ -89,10 +94,12 @@ export function FriendsScreen() {
   );
 
   const requestNextFriends = () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     void (friendsQuery.fetchNextPage as () => Promise<unknown>)();
   };
 
   const requestNextRequests = () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     void (requestsQuery.fetchNextPage as () => Promise<unknown>)();
   };
 
@@ -101,6 +108,7 @@ export function FriendsScreen() {
   };
 
   const handleAcceptRequest = async (request: FriendRequest) => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     setActionTargetUserId(request.userId);
 
     try {
@@ -118,6 +126,7 @@ export function FriendsScreen() {
   };
 
   const handleRejectRequest = async (request: FriendRequest) => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     setActionTargetUserId(request.userId);
 
     try {
@@ -134,11 +143,13 @@ export function FriendsScreen() {
   };
 
   const handleDeleteFriend = (friend: Friend) => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     showConfirm('친구 끊기', `${friend.nickname}님과 친구를 끊으시겠습니까?`, () => {
       void (async () => {
         setActionTargetUserId(friend.userId);
 
         try {
+          if (!useAuthStore.getState().isLoggedIn) return;
           await deleteFriend(friend.userId);
           setRemovedFriendIds((current) => [...current, friend.userId]);
         } catch (error) {

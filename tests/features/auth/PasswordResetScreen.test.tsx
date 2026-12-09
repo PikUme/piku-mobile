@@ -54,6 +54,12 @@ describe('PasswordResetScreen', () => {
     await waitFor(() =>
       expect(screen.getByTestId('password-reset-email-input')).toBeTruthy(),
     );
+    expect(
+      screen.queryByText('이메일 인증을 완료한 뒤 새 비밀번호를 설정해 주세요.'),
+    ).toBeNull();
+    expect(
+      screen.queryByText('가입한 이메일 주소로 인증코드를 발송합니다.'),
+    ).toBeNull();
     expect(screen.getByTestId('password-reset-step-indicator')).toBeTruthy();
     expect(screen.getByTestId('password-reset-step-label-1')).toBeTruthy();
     expect(screen.getByTestId('password-reset-step-label-2')).toBeTruthy();
@@ -180,7 +186,13 @@ describe('PasswordResetScreen', () => {
     server.use(
       http.post(`${API_BASE_URL}/auth/verify-code`, async () =>
         HttpResponse.json(
-          { message: '인증코드가 올바르지 않습니다.' },
+          {
+            type: 'https://api.pikume.com/problems/auth/code-invalid',
+            title: 'Bad Request',
+            status: 400,
+            detail: '인증코드가 올바르지 않습니다.',
+            instance: '/api/auth/verify-code',
+          },
           { status: 400 },
         ),
       ),
@@ -201,6 +213,39 @@ describe('PasswordResetScreen', () => {
 
     await waitFor(() =>
       expect(screen.getByText('인증코드가 올바르지 않습니다.')).toBeTruthy(),
+    );
+  });
+
+  it('shows field error from password-reset verification request', async () => {
+    server.use(
+      http.post(`${API_BASE_URL}/auth/send-verification/password-reset`, async () =>
+        HttpResponse.json(
+          {
+            type: 'https://api.pikume.com/problems/validation/invalid-request',
+            title: 'Bad Request',
+            status: 400,
+            detail: '요청 값이 올바르지 않습니다.',
+            instance: '/api/auth/send-verification/password-reset',
+            fieldErrors: {
+              email: '가입한 이메일을 확인해주세요.',
+            },
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    const screen = renderScreen();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('password-reset-email-input')).toBeTruthy(),
+    );
+
+    fireEvent.changeText(screen.getByTestId('password-reset-email-input'), 'test@gmail.com');
+    fireEvent.press(screen.getByTestId('password-reset-send-verification-button'));
+
+    await waitFor(() =>
+      expect(screen.getByText('가입한 이메일을 확인해주세요.')).toBeTruthy(),
     );
   });
 });

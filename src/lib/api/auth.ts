@@ -1,6 +1,19 @@
 import { apiClient } from '@/lib/api/client';
-import { getOrCreateDeviceId } from '@/lib/auth/sessionStorage';
+import { getOrCreateDeviceId, getRefreshToken } from '@/lib/auth/sessionStorage';
+import {
+  mapMobileTokens,
+  reissueMobileTokens,
+  type MobileAuthTokensResponse,
+  type MobileReissueResponse,
+} from '@/lib/api/mobileAuth';
 import { normalizeAuthUser } from '@/lib/auth/normalizeAuthUser';
+import {
+  parseSendSignUpVerificationResponse,
+  parseVerifySignUpEmailResponse,
+  parseRetryAfterSeconds,
+  type SendSignUpVerificationResponse,
+  type VerifySignUpEmailResponse,
+} from '@/lib/auth/emailVerification';
 import { env } from '@/lib/env';
 import type { ApiError } from '@/lib/api/errors';
 import type {
@@ -11,24 +24,35 @@ import type {
   SignupPayload,
 } from '@/types/auth';
 
-const getBearerToken = (authorizationHeader?: string) => {
-  if (!authorizationHeader?.startsWith('Bearer ')) {
-    throw new Error('Authorization header is missing.');
-  }
-
-  return authorizationHeader.slice(7);
-};
+interface MobileAuthResponse {
+  message: string;
+  user: {
+    id: string;
+    email: string;
+    nickname: string;
+    avatar?: string;
+    avatarUrl?: string;
+    avatarPath?: string;
+  };
+  tokens: MobileAuthTokensResponse;
+}
 
 const LOCAL_MOCK_LOGIN = {
   email: 'test@gmail.com',
   password: '1',
   session: {
-    accessToken: 'local-mock-access-token',
     user: {
       id: 'user-1',
       email: 'test@gmail.com',
       nickname: 'test',
       avatar: '',
+    },
+    tokens: {
+      tokenType: 'Bearer',
+      accessToken: 'local-mock-access-token',
+      refreshToken: 'local-mock-refresh-token',
+      accessTokenExpiresAt: Date.now() + 3_600_000,
+      refreshTokenExpiresAt: Date.now() + 604_800_000,
     },
   },
 } satisfies {
@@ -98,22 +122,22 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
 
   try {
     const deviceId = await getOrCreateDeviceId();
-    const response = await apiClient.post('/auth/login', payload, {
+    const response = await apiClient.post<MobileAuthResponse>('/mobile/auth/login', payload, {
       headers: {
         'Device-Id': deviceId,
       },
     });
 
-    const accessToken = getBearerToken(response.headers.authorization);
     const user = response.data?.user;
+    const tokens = response.data?.tokens;
 
-    if (!user) {
-      throw new Error('User payload is missing.');
+    if (!user || !tokens) {
+      throw new Error('Login payload is incomplete.');
     }
 
     return {
-      accessToken,
       user: normalizeAuthUser(user),
+      tokens: mapMobileTokens(tokens),
     };
   } catch (error) {
     if (isRecoverableLocalNetworkError(error)) {
@@ -122,6 +146,10 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
 
     throw error;
   }
+}
+
+export async function reissue(refreshToken: string): Promise<MobileReissueResponse> {
+  return reissueMobileTokens(refreshToken);
 }
 
 async function localSendSignUpVerificationEmail(email: string) {
@@ -223,47 +251,70 @@ export async function getAllowedEmailDomains(): Promise<string[]> {
   }
 }
 
-export async function sendSignUpVerificationEmail(email: string) {
+export async function sendSignUpVerificationEmail(
+  email: string,
+): Promise<SendSignUpVerificationResponse> {
   if (shouldUseLocalMock) {
-    return localSendSignUpVerificationEmail(email);
+    return parseSendSignUpVerificationResponse(
+      await localSendSignUpVerificationEmail(email),
+    );
   }
 
   try {
-    const response = await apiClient.post('/auth/send-verification/sign-up', {
+    const response = await apiClient.post<unknown>('/auth/send-verification/sign-up', {
       email: normalizeEmail(email),
     });
-    return response.data;
+    const parsed = parseSendSignUpVerificationResponse(response.data);
+    if (parsed.resendAvailableAt !== undefined) return parsed;
+    const responseHeaders = (response.headers ?? {}) as unknown as {
+      get?: (name: string) => unknown;
+      [name: string]: unknown;
+    };
+    const retryAfter = parseRetryAfterSeconds(
+      responseHeaders.get?.('Retry-After') ??
+        responseHeaders['retry-after'] ??
+        responseHeaders['Retry-After'],
+    );
+    return retryAfter
+      ? { ...parsed, resendAvailableAt: Date.now() + retryAfter * 1000 }
+      : parsed;
   } catch (error) {
     if (isRecoverableLocalNetworkError(error)) {
-      return localSendSignUpVerificationEmail(email);
+      return parseSendSignUpVerificationResponse(
+        await localSendSignUpVerificationEmail(email),
+      );
     }
 
     throw error;
   }
 }
 
-export async function verifyEmailCode(payload: EmailVerificationPayload) {
+export async function verifyEmailCode(
+  payload: EmailVerificationPayload,
+): Promise<VerifySignUpEmailResponse> {
   if (shouldUseLocalMock) {
     if (payload.type === 'PASSWORD_RESET') {
       return localVerifyPasswordResetCode(payload);
     }
 
-    return localVerifyCode(payload);
+    return parseVerifySignUpEmailResponse(await localVerifyCode(payload));
   }
 
   try {
-    const response = await apiClient.post('/auth/verify-code', {
+    const response = await apiClient.post<unknown>('/auth/verify-code', {
       ...payload,
       email: normalizeEmail(payload.email),
     });
-    return response.data;
+    return payload.type === 'SIGN_UP'
+      ? parseVerifySignUpEmailResponse(response.data)
+      : response.data as { message: string };
   } catch (error) {
     if (isRecoverableLocalNetworkError(error)) {
       if (payload.type === 'PASSWORD_RESET') {
         return localVerifyPasswordResetCode(payload);
       }
 
-      return localVerifyCode(payload);
+      return parseVerifySignUpEmailResponse(await localVerifyCode(payload));
     }
 
     throw error;
@@ -281,6 +332,9 @@ export async function signup(payload: SignupPayload) {
       password: payload.password,
       nickname: payload.nickname.trim(),
       fixedCharacterId: Number(payload.character),
+      ...(payload.emailVerificationToken
+        ? { emailVerificationToken: payload.emailVerificationToken }
+        : {}),
     });
     return response.data;
   } catch (error) {
@@ -332,5 +386,15 @@ export async function resetPassword(payload: PasswordResetPayload) {
 }
 
 export async function logout() {
-  await apiClient.post('/auth/logout');
+  const refreshToken = await getRefreshToken();
+
+  if (!refreshToken) {
+    return { message: '로그아웃 완료' };
+  }
+
+  const response = await apiClient.post('/mobile/auth/logout', {
+    refreshToken,
+  });
+
+  return response.data;
 }

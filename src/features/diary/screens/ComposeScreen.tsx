@@ -136,6 +136,10 @@ function ActionCard({
 }
 
 export function ComposeScreen() {
+  return <ComposeScreenContent />;
+}
+
+function ComposeScreenContent() {
   const router = useRouter();
   const params = useLocalSearchParams<{ date?: string | string[] }>();
   const selectedDateParam = Array.isArray(params.date) ? params.date[0] : params.date;
@@ -336,6 +340,7 @@ export function ComposeScreen() {
   };
 
   const handleGenerateAi = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     if (availablePhotoSlots <= 0) {
       setMessageBanner(`사진은 최대 ${MAX_TOTAL_PHOTOS}장까지 추가할 수 있습니다.`, true);
       return;
@@ -380,6 +385,7 @@ export function ComposeScreen() {
   };
 
   const handleSave = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     if (!content.trim()) {
       setMessageBanner('일기 내용을 입력해주세요.', true);
       return;

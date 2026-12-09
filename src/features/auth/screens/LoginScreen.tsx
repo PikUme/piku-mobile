@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -8,6 +8,7 @@ import { AppTextField } from '@/components/ui/AppTextField';
 import { AuthScreenLayout } from '@/features/auth/components/AuthScreenLayout';
 import { PasswordVisibilityToggle } from '@/features/auth/components/PasswordVisibilityToggle';
 import { login as requestLogin } from '@/lib/api/auth';
+import { normalizeApiError } from '@/lib/api/errors';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
 
@@ -15,18 +16,31 @@ export function LoginScreen() {
   const router = useRouter();
   const persistLogin = useAuthStore((state) => state.login);
   const passwordInputRef = useRef<TextInput>(null);
+  const isMountedRef = useRef(true);
+  const isSubmittingRef = useRef(false);
+  const requestGenerationRef = useRef(0);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const handleSubmit = async () => {
+    if (isSubmittingRef.current) return;
     if (!email.trim() || !password) {
       setErrorMessage('이메일과 비밀번호를 입력해 주세요.');
       return;
     }
 
+    isSubmittingRef.current = true;
+    const requestGeneration = ++requestGenerationRef.current;
     setIsSubmitting(true);
     setErrorMessage('');
 
@@ -35,17 +49,29 @@ export function LoginScreen() {
         email: email.trim().toLowerCase(),
         password,
       });
-      await persistLogin(session);
+      const isCurrent = () =>
+        isMountedRef.current &&
+        requestGeneration === requestGenerationRef.current;
+      if (!isCurrent()) return;
+      await persistLogin(session, isCurrent);
+      if (!isCurrent()) return;
       router.replace('/');
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : '로그인 중 오류가 발생했습니다.',
-      );
+      if (
+        !isMountedRef.current ||
+        requestGeneration !== requestGenerationRef.current
+      ) return;
+      const normalizedError = normalizeApiError(error);
+      setErrorMessage(normalizedError.message || '로그인 중 오류가 발생했습니다.');
     } finally {
-      setIsSubmitting(false);
+      isSubmittingRef.current = false;
+      if (isMountedRef.current) setIsSubmitting(false);
     }
+  };
+
+  const leaveLoginScreen = (navigate: () => void) => {
+    requestGenerationRef.current += 1;
+    navigate();
   };
 
   return (
@@ -56,7 +82,7 @@ export function LoginScreen() {
             <Text style={styles.footerDescription}>계정이 없으신가요? </Text>
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.push('/signup')}
+              onPress={() => leaveLoginScreen(() => router.push('/signup'))}
               style={styles.inlineButton}
               testID="login-signup-link">
               <Text style={styles.inlineButtonLabel}>가입하기</Text>
@@ -64,7 +90,7 @@ export function LoginScreen() {
           </View>
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/password-reset')}
+            onPress={() => leaveLoginScreen(() => router.push('/password-reset'))}
             style={styles.footerButton}
             testID="login-password-reset-link">
             <Text style={styles.footerMutedLabel}>비밀번호를 잊으셨나요?</Text>
@@ -73,11 +99,11 @@ export function LoginScreen() {
       }
       onBack={() => {
         if (router.canGoBack()) {
-          router.back();
+          leaveLoginScreen(() => router.back());
           return;
         }
 
-        router.replace('/');
+        leaveLoginScreen(() => router.replace('/'));
       }}
       title="로그인">
       <View style={styles.formSection}>

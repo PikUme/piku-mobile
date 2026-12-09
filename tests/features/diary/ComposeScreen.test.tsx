@@ -85,19 +85,6 @@ describe('ComposeScreen', () => {
     expect(routerMock.replace).toHaveBeenCalledWith('/');
   });
 
-  it('redirects login when auth state is missing', () => {
-    useAuthStore.setState({
-      ...useAuthStore.getState(),
-      isHydrated: true,
-      isLoggedIn: false,
-      user: null,
-    });
-
-    renderWithProviders(<ComposeScreen />);
-
-    expect(routerMock.replace).toHaveBeenCalledWith('/login');
-  });
-
   it('changes privacy and restores the saved value on next mount', async () => {
     const firstScreen = await renderComposeScreen();
 

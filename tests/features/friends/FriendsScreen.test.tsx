@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/authStore';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { fireEvent, waitFor } from '@testing-library/react-native';
@@ -145,6 +146,9 @@ describe('FriendsScreen', () => {
     await waitFor(() =>
       expect(screen.getByText('대기 중인 친구 요청이 없습니다.')).toBeTruthy(),
     );
+    expect(
+      screen.queryByText('받은 친구 요청이 생기면 이곳에 표시됩니다.'),
+    ).toBeNull();
   });
 
   it('confirms before deleting a friend and removes it from the list after confirmation', async () => {
@@ -208,3 +212,5 @@ describe('FriendsScreen', () => {
     );
   });
 });
+
+beforeEach(() => useAuthStore.setState({ isHydrated: true, isLoggedIn: true, user: { id: 'user-1', email: 'test@example.com', nickname: 'test' } }));

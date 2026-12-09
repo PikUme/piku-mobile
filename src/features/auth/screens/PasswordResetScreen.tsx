@@ -11,6 +11,7 @@ import {
   getEmailError,
   getPasswordError,
 } from '@/features/auth/lib/validation';
+import { normalizeApiError } from '@/lib/api/errors';
 import {
   getAllowedEmailDomains,
   resetPassword,
@@ -231,11 +232,12 @@ export function PasswordResetScreen() {
       setStep(2);
       setMessage('인증코드가 발송되었습니다.');
     } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : '인증코드 발송에 실패했습니다.',
-      );
+      const normalizedError = normalizeApiError(error);
+      setErrors((prev) => ({
+        ...prev,
+        email: normalizedError.fieldErrors?.email ?? prev.email,
+      }));
+      setMessage(normalizedError.message || '인증코드 발송에 실패했습니다.');
     } finally {
       setIsSendingVerification(false);
     }
@@ -259,10 +261,12 @@ export function PasswordResetScreen() {
       setStep(3);
       setMessage('인증이 완료되었습니다. 새 비밀번호를 입력해주세요.');
     } catch (error) {
+      const normalizedError = normalizeApiError(error);
       setVerificationMessage(
-        error instanceof Error
-          ? error.message
-          : '인증코드가 올바르지 않습니다.',
+        normalizedError.fieldErrors?.verificationCode ??
+          normalizedError.fieldErrors?.code ??
+          normalizedError.message ??
+          '인증코드가 올바르지 않습니다.',
       );
     } finally {
       setIsVerifyingCode(false);
@@ -289,11 +293,14 @@ export function PasswordResetScreen() {
       });
       router.replace('/login');
     } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : '비밀번호 재설정에 실패했습니다.',
-      );
+      const normalizedError = normalizeApiError(error);
+      setErrors((prev) => ({
+        ...prev,
+        password: normalizedError.fieldErrors?.password ?? prev.password,
+        passwordConfirm:
+          normalizedError.fieldErrors?.passwordConfirm ?? prev.passwordConfirm,
+      }));
+      setMessage(normalizedError.message || '비밀번호 재설정에 실패했습니다.');
     } finally {
       setIsSubmitting(false);
     }
@@ -301,7 +308,6 @@ export function PasswordResetScreen() {
 
   return (
     <AuthScreenLayout
-      description="이메일 인증을 완료한 뒤 새 비밀번호를 설정해 주세요."
       footer={
         <View style={styles.footerActions}>
           {message ? (
@@ -391,9 +397,6 @@ export function PasswordResetScreen() {
             }
             leading={<Ionicons color={colors.mutedText} name="mail-outline" size={18} />}
           />
-          <Text style={styles.helpText}>
-            가입한 이메일 주소로 인증코드를 발송합니다.
-          </Text>
         </View>
       ) : step === 2 ? (
         <View style={styles.section}>

@@ -12,6 +12,7 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { getFixedCharacters } from '@/lib/api/characters';
+import { normalizeApiError } from '@/lib/api/errors';
 import {
   checkNicknameAvailability,
   getProfileInfo,
@@ -89,6 +90,10 @@ function CharacterOption({
 }
 
 export function ProfileEditScreen() {
+  return <ProfileEditScreenContent />;
+}
+
+function ProfileEditScreenContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
@@ -170,6 +175,7 @@ export function ProfileEditScreen() {
   };
 
   const handleCheckNickname = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     const trimmedNickname = nickname.trim();
 
     if (!trimmedNickname || !isNicknameChanged) {
@@ -182,9 +188,12 @@ export function ProfileEditScreen() {
       setIsNicknameAvailable(result.success);
       setNicknameMessage(result.message);
     } catch (error) {
+      const normalizedError = normalizeApiError(error);
       setIsNicknameAvailable(false);
       setNicknameMessage(
-        error instanceof Error ? error.message : '닉네임 확인 중 오류가 발생했습니다.',
+        normalizedError.fieldErrors?.nickname ??
+          normalizedError.message ??
+          '닉네임 확인 중 오류가 발생했습니다.',
       );
     } finally {
       setIsCheckingNickname(false);
@@ -192,6 +201,7 @@ export function ProfileEditScreen() {
   };
 
   const handleSubmit = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     if (!user) {
       return;
     }
@@ -242,9 +252,10 @@ export function ProfileEditScreen() {
 
       router.replace(`/profile/${user.id}`);
     } catch (error) {
+      const normalizedError = normalizeApiError(error);
       showAlert(
         '프로필 저장 실패',
-        error instanceof Error ? error.message : '프로필을 저장하지 못했습니다.',
+        normalizedError.message || '프로필을 저장하지 못했습니다.',
       );
     } finally {
       setIsSaving(false);

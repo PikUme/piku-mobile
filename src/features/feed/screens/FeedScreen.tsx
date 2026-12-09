@@ -202,7 +202,7 @@ export function FeedScreen({ entryPoint: _entryPoint = 'feed' }: FeedScreenProps
   };
 
   const handleToggleLike = async (post: FeedDiary) => {
-    if (!isLoggedIn) {
+    if (!useAuthStore.getState().isLoggedIn) {
       router.push('/login');
       return;
     }
@@ -285,6 +285,7 @@ export function FeedScreen({ entryPoint: _entryPoint = 'feed' }: FeedScreenProps
       return;
     }
 
+    if (!useAuthStore.getState().isLoggedIn) return;
     try {
       await sendFriendRequest(post.userId);
       setStatusOverrides((current) => ({
@@ -305,6 +306,7 @@ export function FeedScreen({ entryPoint: _entryPoint = 'feed' }: FeedScreenProps
       return;
     }
 
+    if (!useAuthStore.getState().isLoggedIn) return;
     try {
       await cancelFriendRequest(post.userId);
       setStatusOverrides((current) => ({
