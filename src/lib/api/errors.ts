@@ -41,7 +41,7 @@ const getProblemMessage = (
   data: Record<string, unknown> | null,
   fallback?: string,
 ) =>
-  (typeof data?.detail === 'string' ? data.detail : undefined) ??
+  (typeof data?.detail === 'string' && data.detail.trim() ? data.detail : undefined) ??
   (typeof data?.message === 'string' ? data.message : undefined) ??
   fallback ??
   '요청 처리 중 오류가 발생했습니다.';

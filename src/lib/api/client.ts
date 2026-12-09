@@ -15,6 +15,7 @@ const PUBLIC_AUTH_PATHS = new Set([
   '/mobile/auth/reissue',
   '/mobile/auth/logout',
   '/auth/signup',
+  '/auth/signup/nickname-reservations',
   '/auth/email-domains',
   '/auth/send-verification/sign-up',
   '/auth/verify-code',

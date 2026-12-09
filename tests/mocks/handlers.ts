@@ -192,6 +192,13 @@ export const handlers = [
   http.post(`${API_BASE_URL}/auth/verify-code`, async () => {
     return HttpResponse.json({ message: '이메일 인증이 완료되었습니다.' });
   }),
+  http.post(`${API_BASE_URL}/auth/signup/nickname-reservations`, async ({ request }) => {
+    const body = await request.json() as { nickname: string };
+    return HttpResponse.json({
+      nickname: body.nickname,
+      expiresAt: new Date(Date.now() + 3 * 60_000).toISOString(),
+    });
+  }),
   http.post(`${API_BASE_URL}/auth/signup`, async () => {
     return HttpResponse.text('회원가입 성공', { status: 201 });
   }),
