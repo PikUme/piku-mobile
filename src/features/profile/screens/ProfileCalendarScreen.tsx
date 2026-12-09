@@ -43,6 +43,10 @@ function getInitialDate(dateParam?: string) {
 }
 
 export function ProfileCalendarScreen() {
+  return <ProfileCalendarScreenContent />;
+}
+
+function ProfileCalendarScreenContent() {
   const router = useRouter();
   const params = useLocalSearchParams<{ userId?: string; date?: string; diaryId?: string }>();
   const profileUserId = Array.isArray(params.userId) ? params.userId[0] : params.userId;

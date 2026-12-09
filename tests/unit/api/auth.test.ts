@@ -1,6 +1,13 @@
 import { apiClient } from '@/lib/api/client';
 import { mobileAuthClient } from '@/lib/api/mobileAuth';
-import { login, logout, reissue } from '@/lib/api/auth';
+import {
+  login,
+  logout,
+  reissue,
+  sendSignUpVerificationEmail,
+  signup,
+  verifyEmailCode,
+} from '@/lib/api/auth';
 
 jest.mock('@/lib/auth/sessionStorage', () => ({
   ...jest.requireActual('@/lib/auth/sessionStorage'),
@@ -111,5 +118,113 @@ describe('auth api', () => {
       refreshToken: 'refresh-token',
     });
     expect(result).toEqual({ message: '로그아웃 완료' });
+  });
+
+  it('preserves legacy message-only signup verification responses', async () => {
+    jest.spyOn(apiClient, 'post').mockResolvedValue({ data: { message: 'sent' } });
+    await expect(sendSignUpVerificationEmail(' TEST@example.com ')).resolves.toEqual({
+      message: 'sent',
+    });
+    expect(apiClient.post).toHaveBeenCalledWith('/auth/send-verification/sign-up', {
+      email: 'test@example.com',
+    });
+
+    await expect(
+      verifyEmailCode({ email: 'TEST@example.com', code: '123456', type: 'SIGN_UP' }),
+    ).resolves.toEqual({ message: 'sent' });
+    expect(apiClient.post).toHaveBeenLastCalledWith('/auth/verify-code', {
+      email: 'test@example.com',
+      code: '123456',
+      type: 'SIGN_UP',
+    });
+  });
+
+  it('prefers the server resend deadline and uses Retry-After only as a fallback', async () => {
+    const deadline = '2099-01-01T00:01:00';
+    const postSpy = jest.spyOn(apiClient, 'post');
+    postSpy.mockResolvedValueOnce({
+      data: {
+        message: 'sent',
+        expiresAt: '2099-01-01T00:05:00',
+        resendAvailableAt: deadline,
+      },
+      headers: { 'retry-after': '2' },
+    } as any);
+    await expect(sendSignUpVerificationEmail('test@example.com')).resolves.toMatchObject({
+      resendAvailableAt: Date.parse(`${deadline}+09:00`),
+    });
+
+    const before = Date.now();
+    postSpy.mockResolvedValueOnce({
+      data: { message: 'sent', expiresAt: '2099-01-01T00:05:00' },
+      headers: { 'retry-after': '1.2' },
+    } as any);
+    const fallback = await sendSignUpVerificationEmail('test@example.com');
+    expect(fallback.resendAvailableAt).toBeGreaterThanOrEqual(before + 2000);
+    expect(fallback.resendAvailableAt).toBeLessThanOrEqual(Date.now() + 2000);
+  });
+
+  it('returns tokenized verification payloads and adds the proof only to legacy signup body', async () => {
+    jest.spyOn(apiClient, 'post').mockResolvedValue({
+      data: {
+        message: 'verified',
+        emailVerificationToken: 'short-lived-token',
+        expiresAt: '2099-01-01T00:00:00',
+      },
+    });
+    const result = await verifyEmailCode({
+      email: 'test@example.com',
+      code: '123456',
+      type: 'SIGN_UP',
+    });
+    expect(result).toMatchObject({
+      message: 'verified',
+      emailVerificationToken: 'short-lived-token',
+      expiresAt: expect.any(Number),
+    });
+
+    jest.spyOn(apiClient, 'post').mockResolvedValue({ data: { message: 'created' } });
+    await signup({
+      email: 'test@example.com',
+      password: 'password123!',
+      nickname: 'tester',
+      character: '1',
+      emailVerificationToken: result.emailVerificationToken,
+    });
+    expect(apiClient.post).toHaveBeenLastCalledWith('/auth/signup', {
+      email: 'test@example.com',
+      password: 'password123!',
+      nickname: 'tester',
+      fixedCharacterId: 1,
+      emailVerificationToken: 'short-lived-token',
+    });
+  });
+
+  it('does not send a token field for legacy signup requests or alter password-reset verification', async () => {
+    const postSpy = jest.spyOn(apiClient, 'post').mockResolvedValue({
+      data: { message: 'verified' },
+    });
+    await verifyEmailCode({
+      email: 'test@example.com',
+      code: '123456',
+      type: 'PASSWORD_RESET',
+    });
+    expect(postSpy).toHaveBeenCalledWith('/auth/verify-code', {
+      email: 'test@example.com',
+      code: '123456',
+      type: 'PASSWORD_RESET',
+    });
+    await signup({
+      email: 'test@example.com',
+      password: 'password123!',
+      nickname: 'tester',
+      character: '1',
+    });
+    expect(postSpy).toHaveBeenLastCalledWith('/auth/signup', {
+      email: 'test@example.com',
+      password: 'password123!',
+      nickname: 'tester',
+      fixedCharacterId: 1,
+    });
   });
 });

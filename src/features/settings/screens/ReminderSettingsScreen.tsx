@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/authStore';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -157,6 +158,10 @@ function getSelectionAnimationStyle(value: Animated.Value) {
 }
 
 export function ReminderSettingsScreen() {
+  return <ReminderSettingsScreenContent />;
+}
+
+function ReminderSettingsScreenContent() {
   const router = useRouter();
   const [reminder, setReminder] = useState<DiaryReminderConfig>(DEFAULT_REMINDER_CONFIG);
   const [isLoading, setIsLoading] = useState(true);
@@ -263,6 +268,7 @@ export function ReminderSettingsScreen() {
   };
 
   const handleSave = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     const permissionStatus = await requestPushPermission();
     if (permissionStatus !== 'granted') {
       showAlert('알림 권한 필요', '리마인더를 사용하려면 알림 권한을 허용해주세요.');

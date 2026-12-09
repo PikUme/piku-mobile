@@ -140,6 +140,10 @@ function ReminderCard({
 }
 
 export function SettingsScreen() {
+  return <SettingsScreenContent />;
+}
+
+function SettingsScreenContent() {
   const router = useRouter();
   const logout = useAuthStore((state) => state.logout);
   const setUnreadCount = useNotificationStore((state) => state.setUnreadCount);

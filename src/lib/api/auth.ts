@@ -7,6 +7,13 @@ import {
   type MobileReissueResponse,
 } from '@/lib/api/mobileAuth';
 import { normalizeAuthUser } from '@/lib/auth/normalizeAuthUser';
+import {
+  parseSendSignUpVerificationResponse,
+  parseVerifySignUpEmailResponse,
+  parseRetryAfterSeconds,
+  type SendSignUpVerificationResponse,
+  type VerifySignUpEmailResponse,
+} from '@/lib/auth/emailVerification';
 import { env } from '@/lib/env';
 import type { ApiError } from '@/lib/api/errors';
 import type {
@@ -244,47 +251,70 @@ export async function getAllowedEmailDomains(): Promise<string[]> {
   }
 }
 
-export async function sendSignUpVerificationEmail(email: string) {
+export async function sendSignUpVerificationEmail(
+  email: string,
+): Promise<SendSignUpVerificationResponse> {
   if (shouldUseLocalMock) {
-    return localSendSignUpVerificationEmail(email);
+    return parseSendSignUpVerificationResponse(
+      await localSendSignUpVerificationEmail(email),
+    );
   }
 
   try {
-    const response = await apiClient.post('/auth/send-verification/sign-up', {
+    const response = await apiClient.post<unknown>('/auth/send-verification/sign-up', {
       email: normalizeEmail(email),
     });
-    return response.data;
+    const parsed = parseSendSignUpVerificationResponse(response.data);
+    if (parsed.resendAvailableAt !== undefined) return parsed;
+    const responseHeaders = (response.headers ?? {}) as unknown as {
+      get?: (name: string) => unknown;
+      [name: string]: unknown;
+    };
+    const retryAfter = parseRetryAfterSeconds(
+      responseHeaders.get?.('Retry-After') ??
+        responseHeaders['retry-after'] ??
+        responseHeaders['Retry-After'],
+    );
+    return retryAfter
+      ? { ...parsed, resendAvailableAt: Date.now() + retryAfter * 1000 }
+      : parsed;
   } catch (error) {
     if (isRecoverableLocalNetworkError(error)) {
-      return localSendSignUpVerificationEmail(email);
+      return parseSendSignUpVerificationResponse(
+        await localSendSignUpVerificationEmail(email),
+      );
     }
 
     throw error;
   }
 }
 
-export async function verifyEmailCode(payload: EmailVerificationPayload) {
+export async function verifyEmailCode(
+  payload: EmailVerificationPayload,
+): Promise<VerifySignUpEmailResponse> {
   if (shouldUseLocalMock) {
     if (payload.type === 'PASSWORD_RESET') {
       return localVerifyPasswordResetCode(payload);
     }
 
-    return localVerifyCode(payload);
+    return parseVerifySignUpEmailResponse(await localVerifyCode(payload));
   }
 
   try {
-    const response = await apiClient.post('/auth/verify-code', {
+    const response = await apiClient.post<unknown>('/auth/verify-code', {
       ...payload,
       email: normalizeEmail(payload.email),
     });
-    return response.data;
+    return payload.type === 'SIGN_UP'
+      ? parseVerifySignUpEmailResponse(response.data)
+      : response.data as { message: string };
   } catch (error) {
     if (isRecoverableLocalNetworkError(error)) {
       if (payload.type === 'PASSWORD_RESET') {
         return localVerifyPasswordResetCode(payload);
       }
 
-      return localVerifyCode(payload);
+      return parseVerifySignUpEmailResponse(await localVerifyCode(payload));
     }
 
     throw error;
@@ -302,6 +332,9 @@ export async function signup(payload: SignupPayload) {
       password: payload.password,
       nickname: payload.nickname.trim(),
       fixedCharacterId: Number(payload.character),
+      ...(payload.emailVerificationToken
+        ? { emailVerificationToken: payload.emailVerificationToken }
+        : {}),
     });
     return response.data;
   } catch (error) {

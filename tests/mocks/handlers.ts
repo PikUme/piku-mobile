@@ -184,13 +184,13 @@ export const handlers = [
     );
   }),
   http.post(`${API_BASE_URL}/auth/send-verification/sign-up`, async () => {
-    return HttpResponse.json('회원가입 인증 이메일이 발송되었습니다.');
+    return HttpResponse.json({ message: '회원가입 인증 이메일이 발송되었습니다.' });
   }),
   http.post(`${API_BASE_URL}/auth/send-verification/password-reset`, async () => {
     return HttpResponse.json('비밀번호 재설정 인증 이메일이 발송되었습니다.');
   }),
   http.post(`${API_BASE_URL}/auth/verify-code`, async () => {
-    return HttpResponse.json('이메일 인증이 완료되었습니다.');
+    return HttpResponse.json({ message: '이메일 인증이 완료되었습니다.' });
   }),
   http.post(`${API_BASE_URL}/auth/signup`, async () => {
     return HttpResponse.text('회원가입 성공', { status: 201 });

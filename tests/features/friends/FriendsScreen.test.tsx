@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/authStore';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { fireEvent, waitFor } from '@testing-library/react-native';
@@ -211,3 +212,5 @@ describe('FriendsScreen', () => {
     );
   });
 });
+
+beforeEach(() => useAuthStore.setState({ isHydrated: true, isLoggedIn: true, user: { id: 'user-1', email: 'test@example.com', nickname: 'test' } }));

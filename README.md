@@ -39,6 +39,24 @@ cp .env.example .env
 npm install
 ```
 
+### 환경 분리
+
+- 로컬 개발은 `.env` 또는 `.env.local`의 값을 사용합니다.
+- 기본 로컬 값은 `http://localhost:8080/api` 입니다.
+- APK 빌드는 `eas.json`의 프로필 값을 사용하며, `https://api.pikume.com/api` 로 고정됩니다.
+- 따라서 로컬 개발과 배포용 APK 빌드 사이에서 `.env`를 매번 수정할 필요가 없습니다.
+
+```env
+# local development
+EXPO_PUBLIC_API_BASE_URL=http://localhost:8080/api
+EXPO_PUBLIC_APP_ENV=local
+```
+
+```bash
+# production server APK
+npx eas-cli build -p android --profile preview
+```
+
 ### 개발 서버 실행
 
 ```bash

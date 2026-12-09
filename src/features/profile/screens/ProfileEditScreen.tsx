@@ -90,6 +90,10 @@ function CharacterOption({
 }
 
 export function ProfileEditScreen() {
+  return <ProfileEditScreenContent />;
+}
+
+function ProfileEditScreenContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
@@ -171,6 +175,7 @@ export function ProfileEditScreen() {
   };
 
   const handleCheckNickname = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     const trimmedNickname = nickname.trim();
 
     if (!trimmedNickname || !isNicknameChanged) {
@@ -196,6 +201,7 @@ export function ProfileEditScreen() {
   };
 
   const handleSubmit = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     if (!user) {
       return;
     }

@@ -5,12 +5,16 @@ import * as mobileAuthApi from '@/lib/api/mobileAuth';
 import * as sessionStorage from '@/lib/auth/sessionStorage';
 import { useAuthStore } from '@/store/authStore';
 
-const requestHandler = (apiClient.interceptors.request as unknown as {
-  handlers: Array<{ fulfilled: (value: unknown) => Promise<unknown> }>;
-}).handlers[0].fulfilled;
-const responseErrorHandler = (apiClient.interceptors.response as unknown as {
-  handlers: Array<{ rejected: (error: unknown) => Promise<unknown> }>;
-}).handlers[0].rejected;
+const requestHandler = (
+  apiClient.interceptors.request as unknown as {
+    handlers: { fulfilled: (value: unknown) => Promise<unknown> }[];
+  }
+).handlers[0].fulfilled;
+const responseErrorHandler = (
+  apiClient.interceptors.response as unknown as {
+    handlers: { rejected: (error: unknown) => Promise<unknown> }[];
+  }
+).handlers[0].rejected;
 
 describe('apiClient interceptors', () => {
   beforeEach(() => {
@@ -28,7 +32,10 @@ describe('apiClient interceptors', () => {
   });
 
   it('adds the Authorization header to private requests', async () => {
-    jest.spyOn(sessionStorage, 'getAccessToken').mockResolvedValue('token-123');
+    jest.spyOn(sessionStorage, 'getAuthSession').mockResolvedValue({
+      user: { id: 'u1' },
+      tokens: { accessToken: 'token-123' },
+    } as any);
 
     const config = (await requestHandler({
       url: '/diary',
@@ -50,7 +57,9 @@ describe('apiClient interceptors', () => {
   });
 
   it('clears the local session on private 401 responses', async () => {
-    const clearSpy = jest.spyOn(sessionStorage, 'clearAuthSession').mockResolvedValue();
+    const clearSpy = jest
+      .spyOn(sessionStorage, 'clearAuthSession')
+      .mockResolvedValue();
 
     await expect(
       responseErrorHandler({
@@ -78,7 +87,9 @@ describe('apiClient interceptors', () => {
   });
 
   it('does not clear the session for private 403 responses', async () => {
-    const clearSpy = jest.spyOn(sessionStorage, 'clearAuthSession').mockResolvedValue();
+    const clearSpy = jest
+      .spyOn(sessionStorage, 'clearAuthSession')
+      .mockResolvedValue();
 
     await expect(
       responseErrorHandler({
@@ -110,7 +121,9 @@ describe('apiClient interceptors', () => {
   });
 
   it('does not clear the session for public auth failures', async () => {
-    const clearSpy = jest.spyOn(sessionStorage, 'clearAuthSession').mockResolvedValue();
+    const clearSpy = jest
+      .spyOn(sessionStorage, 'clearAuthSession')
+      .mockResolvedValue();
 
     await expect(
       responseErrorHandler({
@@ -150,17 +163,21 @@ describe('apiClient interceptors', () => {
         refreshTokenExpiresAt: 1_800_604_800_000,
       },
     });
-    const updateTokensSpy = jest.spyOn(sessionStorage, 'updateStoredTokens').mockResolvedValue();
-    const reissueSpy = jest.spyOn(mobileAuthApi, 'reissueMobileTokens').mockResolvedValue({
-      message: '토큰 재발급 성공',
-      tokens: {
-        tokenType: 'Bearer',
-        accessToken: 'new-access-token',
-        refreshToken: 'new-refresh-token',
-        accessTokenExpiresIn: 3600,
-        refreshTokenExpiresIn: 604800,
-      },
-    });
+    const updateTokensSpy = jest
+      .spyOn(useAuthStore.getState(), 'updateTokens')
+      .mockResolvedValue(true);
+    const reissueSpy = jest
+      .spyOn(mobileAuthApi, 'reissueMobileTokens')
+      .mockResolvedValue({
+        message: '토큰 재발급 성공',
+        tokens: {
+          tokenType: 'Bearer',
+          accessToken: 'new-access-token',
+          refreshToken: 'new-refresh-token',
+          accessTokenExpiresIn: 3600,
+          refreshTokenExpiresIn: 604800,
+        },
+      });
     const requestSpy = jest.spyOn(apiClient, 'request').mockResolvedValue({
       data: { ok: true },
       status: 200,
@@ -208,7 +225,9 @@ describe('apiClient interceptors', () => {
         refreshTokenExpiresAt: 1_800_604_800_000,
       },
     });
-    const clearSpy = jest.spyOn(sessionStorage, 'clearAuthSession').mockResolvedValue();
+    const clearSpy = jest
+      .spyOn(sessionStorage, 'clearAuthSession')
+      .mockResolvedValue();
     jest.spyOn(mobileAuthApi, 'reissueMobileTokens').mockRejectedValue(
       Object.assign(new Error('리프레시 토큰이 유효하지 않습니다.'), {
         status: 401,
@@ -240,5 +259,191 @@ describe('apiClient interceptors', () => {
 
     expect(clearSpy).toHaveBeenCalled();
     expect(useAuthStore.getState().isLoggedIn).toBe(false);
+  });
+
+  it.each([undefined, 503])(
+    'preserves the session if token refresh fails transiently with status %s',
+    async (status) => {
+      jest.spyOn(sessionStorage, 'getAuthSession').mockResolvedValue({
+        user: { id: 'user-1', email: 'test@gmail.com', nickname: 'test' },
+        tokens: { accessToken: 'expired', refreshToken: 'refresh' },
+      } as any);
+      jest.spyOn(mobileAuthApi, 'reissueMobileTokens').mockRejectedValue(
+        Object.assign(new Error('temporarily unavailable'), { status }),
+      );
+      const clear = jest.spyOn(sessionStorage, 'clearAuthSession');
+
+      await expect(
+        responseErrorHandler({
+          isAxiosError: true,
+          config: {
+            url: '/diary',
+            headers: new AxiosHeaders({ Authorization: 'Bearer expired' }),
+          },
+          response: { status: 401 },
+        }),
+      ).rejects.toThrow('temporarily unavailable');
+
+      expect(clear).not.toHaveBeenCalled();
+      expect(useAuthStore.getState()).toMatchObject({
+        isLoggedIn: true,
+        user: { id: 'user-1' },
+      });
+    },
+  );
+});
+
+it('derives bearer and its session identity from one storage snapshot', async () => {
+  jest.restoreAllMocks();
+  jest.spyOn(sessionStorage, 'getAuthSession').mockResolvedValue({
+    user: { id: 'u1' },
+    tokens: {
+      accessToken: 'snapshot-token',
+      refreshToken: 'snapshot-refresh',
+    },
+  } as any);
+  jest
+    .spyOn(sessionStorage, 'getAccessToken')
+    .mockResolvedValue('other-account-token');
+  const result = (await requestHandler({
+    url: '/diary',
+    headers: new AxiosHeaders(),
+  })) as { headers: AxiosHeaders };
+  expect(result.headers.get('Authorization')).toBe('Bearer snapshot-token');
+});
+
+it('does not retry or overwrite tokens after the refresh belongs to an obsolete account', async () => {
+  jest.restoreAllMocks();
+  jest
+    .spyOn(sessionStorage, 'getAuthSession')
+    .mockResolvedValueOnce({
+      user: { id: 'old' },
+      tokens: { refreshToken: 'old-refresh' },
+    } as any)
+    .mockResolvedValue({
+      user: { id: 'new' },
+      tokens: { refreshToken: 'new-refresh' },
+    } as any);
+  jest
+    .spyOn(mobileAuthApi, 'reissueMobileTokens')
+    .mockResolvedValue({ tokens: { accessToken: 'old-access' } } as any);
+  const update = jest.spyOn(useAuthStore.getState(), 'updateTokens');
+  const request = jest.spyOn(apiClient, 'request');
+  await expect(
+    responseErrorHandler({
+      isAxiosError: true,
+      config: { url: '/diary' },
+      response: { status: 401 },
+    }),
+  ).rejects.toMatchObject({ status: 401 });
+  expect(update).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});
+
+describe('concurrent member token rotation', () => {
+  const tokens = {
+    tokenType: 'Bearer',
+    accessToken: 'expired',
+    refreshToken: 'refresh-old',
+    accessTokenExpiresAt: 1,
+    refreshTokenExpiresAt: 2,
+  };
+  const renewed = {
+    tokenType: 'Bearer',
+    accessToken: 'fresh',
+    refreshToken: 'refresh-new',
+    accessTokenExpiresIn: 3600,
+    refreshTokenExpiresIn: 604800,
+  };
+  const unauthorized = (config: unknown) => ({
+    isAxiosError: true,
+    config,
+    response: { status: 401 },
+  });
+  beforeEach(async () => {
+    jest.restoreAllMocks();
+    await sessionStorage.persistAuthSession({
+      user: { id: 'same-user', email: 'same@example.com', nickname: 'n' },
+      tokens,
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+  it('retries a late original 401 with the tokens already rotated by its sibling', async () => {
+    const first = await requestHandler({
+      url: '/diary',
+      headers: new AxiosHeaders(),
+    });
+    const late = await requestHandler({
+      url: '/friends',
+      headers: new AxiosHeaders(),
+    });
+    const refresh = jest
+      .spyOn(mobileAuthApi, 'reissueMobileTokens')
+      .mockResolvedValue({ message: 'ok', tokens: renewed });
+    const request = jest
+      .spyOn(apiClient, 'request')
+      .mockResolvedValue({ data: { ok: true } });
+    await responseErrorHandler(unauthorized(first));
+    await expect(
+      responseErrorHandler(unauthorized(late)),
+    ).resolves.toMatchObject({ data: { ok: true } });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(
+      (request.mock.calls[1][0] as { headers: AxiosHeaders }).headers.get(
+        'Authorization',
+      ),
+    ).toBe('Bearer fresh');
+  });
+  it('shares a refresh and lets both simultaneous requests retry', async () => {
+    const first = await requestHandler({
+      url: '/diary',
+      headers: new AxiosHeaders(),
+    });
+    const second = await requestHandler({
+      url: '/friends',
+      headers: new AxiosHeaders(),
+    });
+    let finishRefresh!: (value: any) => void;
+    const refresh = jest
+      .spyOn(mobileAuthApi, 'reissueMobileTokens')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishRefresh = resolve;
+          }),
+      );
+    jest.spyOn(apiClient, 'request').mockResolvedValue({ data: { ok: true } });
+    const results = Promise.all([
+      responseErrorHandler(unauthorized(first)),
+      responseErrorHandler(unauthorized(second)),
+    ]);
+    while (!finishRefresh) await Promise.resolve();
+    finishRefresh({ message: 'ok', tokens: renewed });
+    await expect(results).resolves.toHaveLength(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  it('does not replay a stale request after logging into the same user again', async () => {
+    const stale = await requestHandler({
+      url: '/diary',
+      headers: new AxiosHeaders(),
+    });
+    await useAuthStore
+      .getState()
+      .login({
+        user: { id: 'same-user', email: 'same@example.com', nickname: 'n' },
+        tokens: {
+          ...tokens,
+          accessToken: 'another-login',
+          refreshToken: 'another-refresh',
+        },
+      });
+    const refresh = jest.spyOn(mobileAuthApi, 'reissueMobileTokens');
+    const request = jest.spyOn(apiClient, 'request');
+    await expect(
+      responseErrorHandler(unauthorized(stale)),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
   });
 });

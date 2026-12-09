@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { Image, ImageSourcePropType, StyleSheet, Text, View } from 'react-native';
 
 import { colors, typography } from '@/theme';
@@ -51,7 +52,17 @@ export function Avatar({ source, name, size = 44 }: AvatarProps) {
           borderRadius: size / 2,
         },
       ]}>
-      <Text style={styles.initials}>{getInitials(name)}</Text>
+      {name?.trim() === '익명' ? (
+        <Ionicons
+          accessibilityLabel="익명 프로필"
+          accessibilityRole="image"
+          color={colors.primary}
+          name="person-outline"
+          size={size * 0.5}
+        />
+      ) : (
+        <Text style={styles.initials}>{getInitials(name)}</Text>
+      )}
     </View>
   );
 }

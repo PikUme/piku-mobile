@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/authStore';
 import { useEffect, useMemo, useState } from 'react';
 import {
   InfiniteData,
@@ -81,6 +82,10 @@ function buildNotificationRoute(notification: AppNotification) {
 }
 
 export function NotificationsScreen() {
+  return <NotificationsScreenContent />;
+}
+
+function NotificationsScreenContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const setUnreadCount = useNotificationStore((state) => state.setUnreadCount);
@@ -132,6 +137,7 @@ export function NotificationsScreen() {
   };
 
   const requestNextPage = () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     void (notificationsQuery.fetchNextPage as () => Promise<unknown>)();
   };
 
@@ -171,6 +177,7 @@ export function NotificationsScreen() {
   };
 
   const handlePressNotification = async (notification: AppNotification) => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     if (notification.isRead) {
       navigateFromNotification(notification);
       return;
@@ -195,6 +202,7 @@ export function NotificationsScreen() {
   };
 
   const handleDeleteNotification = async (notification: AppNotification) => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     setDeleteTargetId(notification.id);
     setDeletedIds((current) => (current.includes(notification.id) ? current : [...current, notification.id]));
 
@@ -212,6 +220,7 @@ export function NotificationsScreen() {
   };
 
   const handleMarkAllAsRead = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     if (unreadNotifications.length === 0) {
       return;
     }

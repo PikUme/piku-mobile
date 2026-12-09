@@ -1,15 +1,13 @@
-import axios, { AxiosHeaders } from 'axios';
+import axios, { AxiosHeaders, type AxiosRequestConfig } from 'axios';
 
-import {
-  clearAuthSession,
-  getAccessToken,
-  getAuthSession,
-  updateStoredTokens,
-} from '@/lib/auth/sessionStorage';
+import { getAuthSession } from '@/lib/auth/sessionStorage';
 import { mapMobileTokens, reissueMobileTokens } from '@/lib/api/mobileAuth';
 import { env } from '@/lib/env';
-import { normalizeApiError } from '@/lib/api/errors';
-import { useAuthStore } from '@/store/authStore';
+import {
+  normalizeApiError,
+} from '@/lib/api/errors';
+import { getAuthSessionRevision, useAuthStore } from '@/store/authStore';
+import type { AuthTokens } from '@/types/auth';
 
 const PUBLIC_AUTH_PATHS = new Set([
   '/auth/login',
@@ -32,86 +30,151 @@ export const apiClient = axios.create({
   },
 });
 
-type RetryableRequestConfig = {
-  url?: string;
-  headers?: AxiosHeaders;
-  _retry?: boolean;
-};
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    _retry?: boolean;
+    _sessionRevision?: number;
+    _sessionRefreshToken?: string;
+    _sessionUserId?: string;
+  }
+}
+const isAnonymous = (config?: AxiosRequestConfig) =>
+  PUBLIC_AUTH_PATHS.has(config?.url ?? '');
 
 apiClient.interceptors.request.use(async (config) => {
-  if (!config.url || PUBLIC_AUTH_PATHS.has(config.url)) {
+  if (!config.url || isAnonymous(config)) {
+    config.headers.delete('Authorization');
     return config;
   }
-
-  const accessToken = await getAccessToken();
-  if (!accessToken) {
-    return config;
+  const revision = config._sessionRevision ?? getAuthSessionRevision();
+  const session = await getAuthSession();
+  if (
+    revision !== getAuthSessionRevision() ||
+    (config._retry && config._sessionUserId !== session?.user.id)
+  ) {
+    throw new Error('회원 세션이 변경되었습니다.');
   }
-
-  config.headers.set('Authorization', `Bearer ${accessToken}`);
+  const token = session?.tokens.accessToken;
+  config.headers.delete('Authorization');
+  if (token) config.headers.set('Authorization', `Bearer ${token}`);
+  config._sessionRevision = revision;
+  config._sessionRefreshToken = session?.tokens.refreshToken;
+  config._sessionUserId = session?.user.id;
   return config;
 });
-
+async function invalidateSession() {
+  await useAuthStore.getState().logout();
+}
+let refreshInFlight: {
+  token: string;
+  revision: number;
+  promise: Promise<AuthTokens>;
+} | null = null;
+function refreshOnce(
+  token: string,
+  userId: string,
+  revision: number,
+): Promise<AuthTokens> {
+  if (refreshInFlight?.token === token && refreshInFlight.revision === revision)
+    return refreshInFlight.promise;
+  // Keep refresh and its serialized persistence in the same flight. Otherwise a
+  // second response could try the consumed refresh token while storage is pending.
+  const promise = (async () => {
+    const reissued = await reissueMobileTokens(token);
+    const latest = await getAuthSession();
+    if (getAuthSessionRevision() !== revision || latest?.user.id !== userId)
+      throw Object.assign(new Error('회원 세션이 변경되었습니다.'), {
+        code: 'SESSION_CHANGED',
+      });
+    const tokens = mapMobileTokens(reissued.tokens);
+    if (!(await useAuthStore.getState().updateTokens(tokens, token, userId)))
+      throw Object.assign(new Error('회원 세션이 변경되었습니다.'), {
+        code: 'SESSION_CHANGED',
+      });
+    return tokens;
+  })();
+  refreshInFlight = { token, revision, promise };
+  void promise
+    .finally(() => {
+      if (refreshInFlight?.promise === promise) refreshInFlight = null;
+    })
+    .catch(() => {});
+  return promise;
+}
+function retryWithTokens(
+  config: AxiosRequestConfig,
+  tokens: AuthTokens,
+  userId: string,
+  revision: number,
+) {
+  config._retry = true;
+  config._sessionRevision = revision;
+  config._sessionRefreshToken = tokens.refreshToken;
+  config._sessionUserId = userId;
+  config.headers = new AxiosHeaders(
+    config.headers as ConstructorParameters<typeof AxiosHeaders>[0],
+  );
+  config.headers.set(
+    'Authorization',
+    `${tokens.tokenType} ${tokens.accessToken}`,
+  );
+  return apiClient.request(config);
+}
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const normalizedError = normalizeApiError(error);
-    const isAuthFailure = normalizedError.status === 401;
-    const originalConfig = error?.config as RetryableRequestConfig | undefined;
-    const isPublicAuthRequest =
-      typeof originalConfig?.url === 'string' && PUBLIC_AUTH_PATHS.has(originalConfig.url);
-
-    if (isAuthFailure && !isPublicAuthRequest && originalConfig && !originalConfig._retry) {
-      originalConfig._retry = true;
-
-      const currentSession = await getAuthSession();
-      const refreshToken = currentSession?.tokens.refreshToken;
-
-      if (!refreshToken) {
-        await clearAuthSession();
-        useAuthStore.setState({
-          isHydrated: true,
-          isLoggedIn: false,
-          user: null,
-        });
-
-        return Promise.reject(normalizedError);
-      }
-
-      try {
-        const reissued = await reissueMobileTokens(refreshToken);
-        const nextTokens = mapMobileTokens(reissued.tokens);
-        await updateStoredTokens(nextTokens);
-
-        const nextHeaders = AxiosHeaders.from(originalConfig.headers ?? {});
-        nextHeaders.set(
-          'Authorization',
-          `${nextTokens.tokenType} ${nextTokens.accessToken}`,
-        );
-        originalConfig.headers = nextHeaders;
-
-        return apiClient.request(originalConfig);
-      } catch {
-        await clearAuthSession();
-        useAuthStore.setState({
-          isHydrated: true,
-          isLoggedIn: false,
-          user: null,
-        });
-
-        return Promise.reject(normalizedError);
-      }
+    const normalized = normalizeApiError(error);
+    const config = error?.config as AxiosRequestConfig | undefined;
+    if (isAnonymous(config)) throw normalized;
+    const revision = config?._sessionRevision ?? getAuthSessionRevision();
+    const session = await getAuthSession();
+    if (
+      revision !== getAuthSessionRevision() ||
+      (config?._sessionUserId && session?.user.id !== config._sessionUserId) ||
+      (config?._sessionRevision === undefined &&
+        config?._sessionRefreshToken &&
+        session?.tokens.refreshToken !== config._sessionRefreshToken)
+    )
+      throw normalized;
+    const businessFailure =
+      normalized.serverCode === 'INVALID_CREDENTIALS' ||
+      normalized.serverCode === 'GOOGLE_INVALID_IDENTITY';
+    if (normalized.status !== 401 || businessFailure || !config)
+      throw normalized;
+    if (
+      session &&
+      config._sessionRevision !== undefined &&
+      config._sessionRefreshToken !== session.tokens.refreshToken
+    ) {
+      // A retried request may itself become stale after another rotation. Do not
+      // invalidate the newer valid session or exceed the single-retry limit.
+      if (config._retry) throw normalized;
+      return retryWithTokens(config, session.tokens, session.user.id, revision);
     }
-
-    if (isAuthFailure && !isPublicAuthRequest) {
-      await clearAuthSession();
-      useAuthStore.setState({
-        isHydrated: true,
-        isLoggedIn: false,
-        user: null,
-      });
+    if (config._retry || !session?.tokens.refreshToken) {
+      await invalidateSession();
+      throw normalized;
     }
-
-    return Promise.reject(normalizedError);
+    const token = session.tokens.refreshToken;
+    let tokens: AuthTokens;
+    try {
+      tokens = await refreshOnce(token, session.user.id, revision);
+    } catch (refreshError) {
+      const refreshFailure = normalizeApiError(refreshError);
+      if (refreshFailure.code === 'SESSION_CHANGED') throw normalized;
+      const latest = await getAuthSession();
+      if (
+        revision === getAuthSessionRevision() &&
+        refreshFailure.status === 401 &&
+        latest?.tokens.refreshToken === token &&
+        latest.user.id === session.user.id
+      ) {
+        await invalidateSession();
+        throw normalized;
+      }
+      throw refreshFailure;
+    }
+    if (getAuthSessionRevision() !== revision) throw normalized;
+    return retryWithTokens(config, tokens, session.user.id, revision);
   },
 );

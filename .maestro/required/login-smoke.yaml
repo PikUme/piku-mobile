@@ -12,11 +12,11 @@ name: Login smoke
     id: "login-email-input"
 - tapOn:
     id: "login-email-input"
-- inputText: "test@gmail.com"
+- inputText: "${LOGIN_EMAIL}"
 - tapOn:
     id: "login-password-visibility-toggle"
 - pressKey: Enter
-- inputText: "1"
+- inputText: "${LOGIN_PASSWORD}"
 - hideKeyboard
 - tapOn:
     id: "login-submit-button"

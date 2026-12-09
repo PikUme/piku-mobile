@@ -286,12 +286,14 @@ export function DiaryCommentSheet({
   };
 
   const handleReply = (comment: Comment) => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     setEditingComment(null);
     setReplyTo(comment);
     setValue('');
   };
 
   const handleStartEdit = (comment: Comment) => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     setReplyTo(null);
     setEditingComment(comment);
     setValue(comment.content);
@@ -327,6 +329,7 @@ export function DiaryCommentSheet({
   };
 
   const handleDeleteComment = async (comment: Comment) => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     const previousComments = comments;
     const previousReplies = cloneRepliesState(commentReplies);
     const previousTotal = totalComments;
@@ -375,6 +378,7 @@ export function DiaryCommentSheet({
   };
 
   const handleSubmit = async () => {
+    if (!useAuthStore.getState().isLoggedIn) return;
     if (!diary || !user || !value.trim() || isSubmitting) {
       return;
     }

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   Image,
   Pressable,
@@ -23,6 +24,10 @@ import { termsOfService } from '@/content/policies/terms';
 import { getFixedCharacters } from '@/lib/api/characters';
 import { normalizeApiError } from '@/lib/api/errors';
 import {
+  EmailVerificationProtocolError,
+  parseOptionalResendDeadline,
+} from '@/lib/auth/emailVerification';
+import {
   getAllowedEmailDomains,
   sendSignUpVerificationEmail,
   signup,
@@ -33,6 +38,13 @@ import type { FixedCharacter } from '@/types/character';
 import { colors, radius, spacing, typography } from '@/theme';
 
 type ModalType = 'terms' | 'privacy' | null;
+
+type EmailVerificationProof = {
+  token: string;
+  email: string;
+  generation: number;
+  expiresAt: number;
+};
 
 const INITIAL_VALUES: SignupValues = {
   email: '',
@@ -54,6 +66,38 @@ const INITIAL_AGREEMENTS: Agreements = {
   terms: false,
   privacy: false,
 };
+
+const EMAIL_ALREADY_EXISTS_TYPE =
+  'https://api.pikume.com/problems/auth/email-already-exists';
+const NICKNAME_CONFLICT_TYPE =
+  'https://api.pikume.com/problems/user/nickname-conflict';
+const TOKEN_INVALIDATION_CODES = new Set([
+  'TOKEN_INVALID',
+  'TOKEN_EXPIRED',
+  'TOKEN_ALREADY_USED',
+  'EMAIL_VERIFICATION_TOKEN_INVALID',
+  'EMAIL_VERIFICATION_TOKEN_EXPIRED',
+  'EMAIL_VERIFICATION_TOKEN_ALREADY_USED',
+]);
+const CODE_RESTART_CODES = new Set([
+  'CODE_EXPIRED',
+  'VERIFICATION_INVALID',
+  'VERIFICATION_ALREADY_COMPLETED',
+]);
+const RATE_LIMITED_CODES = new Set(['RATE_LIMITED']);
+const ATTEMPTS_EXHAUSTED_CODES = new Set(['ATTEMPTS_EXHAUSTED']);
+const SIGNUP_PROOF_INVALID_CODES = new Set([
+  ...TOKEN_INVALIDATION_CODES,
+  'VERIFICATION_INVALID',
+]);
+
+function getResendDeadline(error: ReturnType<typeof normalizeApiError>) {
+  const jsonDeadline = parseOptionalResendDeadline(error.resendAvailableAt);
+  if (jsonDeadline !== null) return jsonDeadline;
+  return error.retryAfterSeconds
+    ? Date.now() + error.retryAfterSeconds * 1000
+    : null;
+}
 
 const CHARACTER_EMOJI: Record<string, string> = {
   fox: '🦊',
@@ -131,6 +175,13 @@ export function SignupScreen() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2>(1);
   const [values, setValues] = useState<SignupValues>(INITIAL_VALUES);
+  const emailRef = useRef(INITIAL_VALUES.email);
+  const emailGenerationRef = useRef(0);
+  const verificationCycleRef = useRef(0);
+  const signupAttemptRef = useRef(0);
+  const activeSignupAttemptRef = useRef<number | null>(null);
+  const sendAttemptRef = useRef(0);
+  const activeSendAttemptRef = useRef<number | null>(null);
   const [errors, setErrors] = useState(INITIAL_ERRORS);
   const [message, setMessage] = useState('');
   const [verificationMessage, setVerificationMessage] = useState('');
@@ -142,10 +193,69 @@ export function SignupScreen() {
   const [isVerifyingCode, setIsVerifyingCode] = useState(false);
   const [isVerificationSent, setIsVerificationSent] = useState(false);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const [verificationCodeExpiresAt, setVerificationCodeExpiresAt] =
+    useState<number | null>(null);
+  const [resendAvailableAt, setResendAvailableAt] = useState<number | null>(null);
+  const [clockNow, setClockNow] = useState(Date.now());
+  const [emailVerificationProof, setEmailVerificationProof] =
+    useState<EmailVerificationProof | null>(null);
   const [agreements, setAgreements] = useState<Agreements>(INITIAL_AGREEMENTS);
   const [modalType, setModalType] = useState<ModalType>(null);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [isPasswordConfirmVisible, setIsPasswordConfirmVisible] = useState(false);
+
+  const resetVerification = useCallback((notice?: string, nextResendAvailableAt?: number | null) => {
+    emailGenerationRef.current += 1;
+    verificationCycleRef.current += 1;
+    signupAttemptRef.current += 1;
+    activeSignupAttemptRef.current = null;
+    activeSendAttemptRef.current = null;
+    setIsSendingVerification(false);
+    setIsVerifyingCode(false);
+    setIsLoading(false);
+    setIsVerificationSent(false);
+    setIsEmailVerified(false);
+    setVerificationCodeExpiresAt(null);
+    setEmailVerificationProof(null);
+    setStep(1);
+    if (nextResendAvailableAt !== undefined) {
+      setResendAvailableAt(nextResendAvailableAt);
+    }
+    setValues((prev) => ({ ...prev, verificationCode: '' }));
+    if (notice) setMessage(notice);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => () => resetVerification(), [resetVerification]),
+  );
+
+  useEffect(() => {
+    if (emailVerificationProof && isLoading) return;
+    const deadline = emailVerificationProof?.expiresAt ?? verificationCodeExpiresAt;
+    if (deadline === null || deadline === undefined) return;
+    const expiresVerifiedToken = emailVerificationProof !== null;
+    const delay = Math.max(0, deadline - Date.now());
+    const timeout = setTimeout(() => {
+      resetVerification(
+        expiresVerifiedToken
+          ? '이메일 인증이 만료되었습니다. 다시 인증해주세요.'
+          : '인증 코드가 만료되었습니다. 새 코드를 요청해주세요.',
+      );
+    }, delay);
+    return () => clearTimeout(timeout);
+  }, [emailVerificationProof, isLoading, resetVerification, verificationCodeExpiresAt]);
+
+  useEffect(() => {
+    if (resendAvailableAt === null) return;
+    const updateClock = () => {
+      const now = Date.now();
+      setClockNow(now);
+      if (now >= resendAvailableAt) setResendAvailableAt(null);
+    };
+    updateClock();
+    const interval = setInterval(updateClock, 1000);
+    return () => clearInterval(interval);
+  }, [resendAvailableAt]);
 
   useEffect(() => {
     let isMounted = true;
@@ -196,6 +306,8 @@ export function SignupScreen() {
   const isAgreed = agreements.terms && agreements.privacy;
   const canProceedToStep2 =
     isEmailVerified &&
+    !isSendingVerification &&
+    !isVerifyingCode &&
     isAgreed &&
     values.nickname.trim().length > 0 &&
     values.password.length > 0 &&
@@ -209,6 +321,21 @@ export function SignupScreen() {
   const policyContent = modalType === 'terms' ? termsOfService : privacyPolicy;
 
   const updateField = (field: keyof SignupValues, value: string) => {
+    const previousEmail = emailRef.current;
+    if (field === 'email') {
+      emailRef.current = value;
+      emailGenerationRef.current += 1;
+      verificationCycleRef.current += 1;
+      signupAttemptRef.current += 1;
+      activeSignupAttemptRef.current = null;
+      activeSendAttemptRef.current = null;
+      setIsSendingVerification(false);
+      setIsVerifyingCode(false);
+      setIsLoading(false);
+      setVerificationCodeExpiresAt(null);
+      setEmailVerificationProof(null);
+      setResendAvailableAt(null);
+    }
     setValues((prev) => ({
       ...prev,
       [field]: value,
@@ -224,6 +351,12 @@ export function SignupScreen() {
       setIsEmailVerified(false);
       setIsVerificationSent(false);
       setVerificationMessage('');
+      if (
+        previousEmail.trim().toLowerCase() !== value.trim().toLowerCase() &&
+        previousEmail.trim()
+      ) {
+        setMessage('이메일이 변경되어 다시 인증해주세요.');
+      }
       setErrors((prev) => ({
         ...prev,
         email: getEmailError(value, emailDomains, !isEmailDomainsLoading),
@@ -274,6 +407,7 @@ export function SignupScreen() {
 
   const handleSendVerification = async () => {
     const normalizedEmail = values.email.trim().toLowerCase();
+    const requestGeneration = emailGenerationRef.current;
     const nextEmailError = getEmailError(
       normalizedEmail,
       emailDomains,
@@ -294,23 +428,58 @@ export function SignupScreen() {
       return;
     }
 
+    const requestAttempt = ++sendAttemptRef.current;
+    activeSendAttemptRef.current = requestAttempt;
     setIsSendingVerification(true);
     setMessage('');
 
     try {
-      await sendSignUpVerificationEmail(normalizedEmail);
+      const response = await sendSignUpVerificationEmail(normalizedEmail);
+      if (
+        emailGenerationRef.current !== requestGeneration ||
+        emailRef.current.trim().toLowerCase() !== normalizedEmail ||
+        activeSendAttemptRef.current !== requestAttempt
+      ) return;
+      resetVerification();
+      setVerificationCodeExpiresAt(response.expiresAt ?? null);
+      setResendAvailableAt(response.resendAvailableAt ?? null);
+      setValues((prev) => ({ ...prev, verificationCode: '' }));
       setIsVerificationSent(true);
       setVerificationMessage('');
       setMessage('인증코드가 발송되었습니다.');
     } catch (error) {
       const normalizedError = normalizeApiError(error);
+      if (
+        emailGenerationRef.current !== requestGeneration ||
+        emailRef.current.trim().toLowerCase() !== normalizedEmail ||
+        activeSendAttemptRef.current !== requestAttempt
+      ) return;
+      if (normalizedError.status === 503 || normalizedError.status === undefined) {
+        resetVerification(undefined, null);
+      } else if (RATE_LIMITED_CODES.has(normalizedError.serverCode ?? '')) {
+        const deadline = getResendDeadline(normalizedError);
+        if (deadline !== null) setResendAvailableAt(deadline);
+      }
+      const emailError =
+        normalizedError.fieldErrors?.email ??
+        (normalizedError.type === EMAIL_ALREADY_EXISTS_TYPE
+          ? normalizedError.message
+          : undefined);
       setErrors((prev) => ({
         ...prev,
-        email: normalizedError.fieldErrors?.email ?? prev.email,
+        email: emailError ?? prev.email,
       }));
       setMessage(normalizedError.message || '인증코드 발송에 실패했습니다.');
     } finally {
-      setIsSendingVerification(false);
+      if (
+        emailGenerationRef.current === requestGeneration &&
+        activeSendAttemptRef.current === requestAttempt
+      ) {
+        setIsSendingVerification(false);
+      }
+      if (activeSendAttemptRef.current === requestAttempt) {
+        activeSendAttemptRef.current = null;
+      }
     }
   };
 
@@ -320,20 +489,90 @@ export function SignupScreen() {
       return;
     }
 
+    const verifiedEmail = emailRef.current.trim().toLowerCase();
+    const requestGeneration = emailGenerationRef.current;
+    const requestVerificationCycle = verificationCycleRef.current;
+    if (
+      verificationCodeExpiresAt !== null &&
+      Date.now() >= verificationCodeExpiresAt
+    ) {
+      resetVerification('인증 코드가 만료되었습니다. 새 코드를 요청해주세요.');
+      return;
+    }
     setIsVerifyingCode(true);
     setVerificationMessage('');
 
     try {
-      await verifyEmailCode({
-        email: values.email,
+      const response = await verifyEmailCode({
+        email: verifiedEmail,
         code: values.verificationCode,
         type: 'SIGN_UP',
       });
+      if (
+        emailGenerationRef.current !== requestGeneration ||
+        verificationCycleRef.current !== requestVerificationCycle ||
+        emailRef.current.trim().toLowerCase() !== verifiedEmail
+      ) return;
+      setVerificationCodeExpiresAt(null);
+      setEmailVerificationProof(
+        response.emailVerificationToken
+          ? {
+              token: response.emailVerificationToken,
+              email: verifiedEmail,
+              generation: requestGeneration,
+              expiresAt: response.expiresAt,
+            }
+          : null,
+      );
       setIsEmailVerified(true);
       setIsVerificationSent(false);
       setMessage('이메일 인증이 완료되었습니다.');
     } catch (error) {
       const normalizedError = normalizeApiError(error);
+      if (
+        emailGenerationRef.current !== requestGeneration ||
+        verificationCycleRef.current !== requestVerificationCycle ||
+        emailRef.current.trim().toLowerCase() !== verifiedEmail
+      ) return;
+      if (
+        TOKEN_INVALIDATION_CODES.has(normalizedError.serverCode ?? '') ||
+        CODE_RESTART_CODES.has(normalizedError.serverCode ?? '') ||
+        Boolean(normalizedError.fieldErrors?.emailVerificationToken)
+      ) {
+        const deadline = getResendDeadline(normalizedError);
+        resetVerification(
+          CODE_RESTART_CODES.has(normalizedError.serverCode ?? '')
+            ? '인증 코드가 만료되었거나 사용할 수 없습니다. 새 코드를 요청해주세요.'
+            : '이메일 인증을 다시 진행해주세요.',
+          deadline,
+        );
+        return;
+      }
+      if (ATTEMPTS_EXHAUSTED_CODES.has(normalizedError.serverCode ?? '')) {
+        resetVerification(
+          '인증 시도 횟수를 초과했습니다. 재발송 가능 시각에 새 코드를 요청해주세요.',
+          getResendDeadline(normalizedError),
+        );
+        return;
+      }
+      if (RATE_LIMITED_CODES.has(normalizedError.serverCode ?? '')) {
+        const deadline = getResendDeadline(normalizedError);
+        if (deadline !== null) setResendAvailableAt(deadline);
+        setVerificationMessage(normalizedError.message);
+        return;
+      }
+      if (
+        error instanceof EmailVerificationProtocolError ||
+        normalizedError.status === 503 ||
+        normalizedError.status === undefined
+      ) {
+        resetVerification(
+          error instanceof EmailVerificationProtocolError
+            ? '이메일 인증 응답을 확인할 수 없어 다시 인증해야 합니다.'
+            : normalizedError.message,
+        );
+        return;
+      }
       setVerificationMessage(
         normalizedError.fieldErrors?.verificationCode ??
           normalizedError.fieldErrors?.code ??
@@ -341,11 +580,20 @@ export function SignupScreen() {
           '인증코드가 올바르지 않습니다.',
       );
     } finally {
-      setIsVerifyingCode(false);
+      if (
+        emailGenerationRef.current === requestGeneration &&
+        verificationCycleRef.current === requestVerificationCycle
+      ) {
+        setIsVerifyingCode(false);
+      }
     }
   };
 
   const handleNextStep = () => {
+    if (isSendingVerification || isVerifyingCode) {
+      setMessage('이메일 인증 요청이 끝난 뒤 다음 단계로 이동해주세요.');
+      return;
+    }
     if (!isEmailVerified) {
       setMessage('이메일 인증을 완료해주세요.');
       return;
@@ -368,10 +616,44 @@ export function SignupScreen() {
   };
 
   const handleSubmit = async () => {
+    if (isSendingVerification || isVerifyingCode) {
+      setMessage('이메일 인증 요청이 끝난 뒤 가입을 완료해주세요.');
+      return;
+    }
+    if (!isEmailVerified) {
+      setStep(1);
+      setMessage('이메일 인증을 다시 진행해주세요.');
+      return;
+    }
     if (!values.character) {
       setMessage('캐릭터를 선택해주세요.');
       return;
     }
+
+    const proof = emailVerificationProof;
+    if (
+      proof &&
+      (proof.email !== emailRef.current.trim().toLowerCase() ||
+        proof.generation !== emailGenerationRef.current)
+    ) {
+      resetVerification('이메일 인증을 다시 진행해주세요.');
+      return;
+    }
+    if (proof && Date.now() >= proof.expiresAt) {
+      resetVerification('이메일 인증이 만료되었습니다. 다시 인증해주세요.');
+      return;
+    }
+
+    const signupAttempt = ++signupAttemptRef.current;
+    activeSignupAttemptRef.current = signupAttempt;
+    const requestEmailGeneration = emailGenerationRef.current;
+    const requestVerificationCycle = verificationCycleRef.current;
+    const requestEmail = emailRef.current.trim().toLowerCase();
+    const isCurrentSignupAttempt = () =>
+      activeSignupAttemptRef.current === signupAttempt &&
+      emailGenerationRef.current === requestEmailGeneration &&
+      verificationCycleRef.current === requestVerificationCycle &&
+      emailRef.current.trim().toLowerCase() === requestEmail;
 
     setIsLoading(true);
     setMessage('');
@@ -382,22 +664,42 @@ export function SignupScreen() {
         password: values.password,
         nickname: values.nickname,
         character: values.character,
+        ...(proof ? { emailVerificationToken: proof.token } : {}),
       });
 
+      if (!isCurrentSignupAttempt()) return;
       router.replace('/login');
     } catch (error) {
+      if (!isCurrentSignupAttempt()) return;
       const normalizedError = normalizeApiError(error);
+      if (
+        SIGNUP_PROOF_INVALID_CODES.has(normalizedError.serverCode ?? '') ||
+        Boolean(normalizedError.fieldErrors?.emailVerificationToken)
+      ) {
+        resetVerification('이메일 인증이 만료되었거나 사용할 수 없습니다. 다시 인증해주세요.');
+      }
+      const emailAlreadyExists =
+        normalizedError.type === EMAIL_ALREADY_EXISTS_TYPE;
+      const nicknameConflict =
+        normalizedError.type === NICKNAME_CONFLICT_TYPE;
       setErrors((prev) => ({
         ...prev,
-        email: normalizedError.fieldErrors?.email ?? prev.email,
+        email:
+          normalizedError.fieldErrors?.email ??
+          (emailAlreadyExists ? normalizedError.message : prev.email),
         password: normalizedError.fieldErrors?.password ?? prev.password,
         passwordConfirm:
           normalizedError.fieldErrors?.passwordConfirm ?? prev.passwordConfirm,
-        nickname: normalizedError.fieldErrors?.nickname ?? prev.nickname,
+        nickname:
+          normalizedError.fieldErrors?.nickname ??
+          (nicknameConflict ? normalizedError.message : prev.nickname),
       }));
       setMessage(normalizedError.message || '회원가입에 실패했습니다.');
     } finally {
-      setIsLoading(false);
+      if (isCurrentSignupAttempt()) {
+        setIsLoading(false);
+        activeSignupAttemptRef.current = null;
+      }
     }
   };
 
@@ -420,7 +722,7 @@ export function SignupScreen() {
             ) : null}
             {step === 1 ? (
               <AppButton
-                disabled={!canProceedToStep2}
+                disabled={!canProceedToStep2 || isSendingVerification || isVerifyingCode}
                 label="다음"
                 onPress={handleNextStep}
                 testID="signup-next-button"
@@ -428,7 +730,13 @@ export function SignupScreen() {
               />
             ) : (
               <AppButton
-                disabled={isLoading || !values.character}
+                disabled={
+                  isLoading ||
+                  isSendingVerification ||
+                  isVerifyingCode ||
+                  !values.character ||
+                  !isEmailVerified
+                }
                 label={isLoading ? '가입 중...' : '회원 가입'}
                 onPress={handleSubmit}
                 testID="signup-submit-button"
@@ -443,6 +751,7 @@ export function SignupScreen() {
             return;
           }
 
+          resetVerification();
           if (router.canGoBack()) {
             router.back();
             return;
@@ -466,6 +775,7 @@ export function SignupScreen() {
               testID="signup-email-input"
               value={values.email}
               errorText={errors.email || undefined}
+              errorTestID="signup-email-error"
               helperText={
                 !values.email || !isEmailDomainsLoading
                   ? undefined
@@ -479,13 +789,16 @@ export function SignupScreen() {
                 isEmailDomainsLoading ||
                 !values.email ||
                 Boolean(errors.email) ||
-                isSendingVerification
+                isSendingVerification ||
+                (resendAvailableAt !== null && resendAvailableAt > clockNow)
               }
               label={
                 isEmailVerified
                   ? '인증완료'
                   : isSendingVerification
                     ? '전송 중...'
+                    : resendAvailableAt !== null && resendAvailableAt > clockNow
+                      ? `재발송 대기 ${Math.ceil((resendAvailableAt - clockNow) / 1000)}초`
                     : '인증코드 전송'
               }
               onPress={handleSendVerification}
@@ -562,6 +875,7 @@ export function SignupScreen() {
               testID="signup-nickname-input"
               value={values.nickname}
               errorText={errors.nickname || undefined}
+              errorTestID="signup-nickname-error"
               leading={<Ionicons color={colors.mutedText} name="person-outline" size={18} />}
             />
 

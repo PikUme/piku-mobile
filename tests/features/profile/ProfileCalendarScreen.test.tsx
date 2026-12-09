@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/authStore';
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 
@@ -70,7 +71,7 @@ describe('ProfileCalendarScreen', () => {
     const screen = renderWithProviders(<ProfileCalendarScreen />);
 
     await waitFor(() =>
-      expect(screen.getByLabelText('도리 2026-02-08 기록 있음')).toBeTruthy(),
+      expect(screen.getByLabelText(`도리 ${diary.date} 기록 있음`)).toBeTruthy(),
     );
 
     fireEvent.press(screen.getByTestId('home-calendar-current-day-8'));
@@ -138,3 +139,5 @@ describe('ProfileCalendarScreen', () => {
     });
   });
 });
+
+beforeEach(() => useAuthStore.setState({ isHydrated: true, isLoggedIn: true, user: { id: 'user-1', email: 'test@example.com', nickname: 'test' } }));
