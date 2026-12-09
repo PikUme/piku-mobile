@@ -1,7 +1,7 @@
 import { env } from '@/lib/env';
 import type { AuthUser } from '@/types/auth';
 
-type AuthUserLike = Partial<AuthUser> & {
+type AuthUserLike = Omit<Partial<AuthUser>, 'avatarUrl' | 'avatarPath'> & {
   avatarUrl?: string | null;
   avatarPath?: string | null;
 };
@@ -35,8 +35,12 @@ export function normalizeAuthUser(user: AuthUserLike): AuthUser {
     nickname: typeof user.nickname === 'string' ? user.nickname : '',
     avatar: normalizeAssetUrl(rawAvatar),
     avatarPath:
-      typeof user.avatarPath === 'string' ? normalizeAssetUrl(user.avatarPath) : undefined,
+      typeof user.avatarPath === 'string'
+        ? normalizeAssetUrl(user.avatarPath)
+        : undefined,
     avatarUrl:
-      typeof user.avatarUrl === 'string' ? normalizeAssetUrl(user.avatarUrl) : undefined,
+      typeof user.avatarUrl === 'string'
+        ? normalizeAssetUrl(user.avatarUrl)
+        : undefined,
   };
 }
