@@ -71,6 +71,18 @@ it('preserves the session after a server error and allows a later attempt', asyn
   expect(call).toHaveBeenCalledTimes(2);
 });
 
+it.each([500, 502, 504])('does not resend after an uncertain HTTP %s response', async (status) => {
+  const call = jest.spyOn(mobileAuth, 'reissueMobileTokens')
+    .mockRejectedValue(Object.assign(new Error('gateway failure'), { status }));
+  const current = (await getAuthSession())!;
+  await expect(refresh(current)).rejects.toThrow('gateway failure');
+  expect(useAuthStore.getState().isLoggedIn).toBe(true);
+  expect((await getAuthSession())?.refreshPending).toBe(true);
+  await expect(refresh((await getAuthSession())!)).rejects.toMatchObject({ status: 401 });
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(await getAuthSession()).toBeNull();
+});
+
 it('does not resend a possibly consumed token after a lost response or restart', async () => {
   const call = jest.spyOn(mobileAuth, 'reissueMobileTokens').mockRejectedValue(new Error('Network Error'));
   const current = (await getAuthSession())!;

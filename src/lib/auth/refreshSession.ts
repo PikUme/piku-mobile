@@ -50,9 +50,9 @@ export function refreshAuthSession(
       const status = normalizeApiError(error).status;
       if (status === 401) {
         await clearIfCurrent(revision);
-      } else if (status !== undefined && status >= 500 && status < 600) {
-        // An explicit server error permits a later attempt. A missing response
-        // remains pending because the server may have consumed the token.
+      } else if (status === 503) {
+        // A 503 permits a later attempt after rollback. Other server errors
+        // and missing responses leave the token pending because it may be consumed.
         try {
           await useAuthStore.getState().clearRefreshPending(token, latest.user.id, revision);
         } catch {
