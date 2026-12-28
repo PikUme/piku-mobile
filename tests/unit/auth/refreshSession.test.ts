@@ -59,19 +59,7 @@ it('handles a legacy server returning the same refresh token', async () => {
   expect((await getAuthSession())?.tokens.accessToken).toBe('access-2');
 });
 
-it('preserves the session after a server error and allows a later attempt', async () => {
-  const call = jest.spyOn(mobileAuth, 'reissueMobileTokens')
-    .mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 503 }))
-    .mockResolvedValueOnce(response());
-  const current = (await getAuthSession())!;
-  await expect(refresh(current)).rejects.toThrow('unavailable');
-  expect(useAuthStore.getState().isLoggedIn).toBe(true);
-  expect((await getAuthSession())?.refreshPending).toBeUndefined();
-  await refresh(current);
-  expect(call).toHaveBeenCalledTimes(2);
-});
-
-it.each([500, 502, 504])('does not resend after an uncertain HTTP %s response', async (status) => {
+it.each([500, 502, 503, 504])('does not resend after an uncertain HTTP %s response', async (status) => {
   const call = jest.spyOn(mobileAuth, 'reissueMobileTokens')
     .mockRejectedValue(Object.assign(new Error('gateway failure'), { status }));
   const current = (await getAuthSession())!;

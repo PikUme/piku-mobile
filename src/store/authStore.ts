@@ -23,7 +23,6 @@ interface AuthState {
   login: (session: AuthSession, isCurrent?: () => boolean) => Promise<void>;
   logout: (reason?: 'expired') => Promise<string | null>;
   markRefreshPending: (token: string, userId: string, revision: number) => Promise<boolean>;
-  clearRefreshPending: (token: string, userId: string, revision: number) => Promise<boolean>;
   dropSession: (isCurrent: () => boolean) => Promise<boolean>;
   updateTokens: (
     tokens: AuthTokens,
@@ -167,17 +166,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       if (revision !== sessionRevision || !session || session.user.id !== userId ||
           session.tokens.refreshToken !== token || session.refreshPending) return false;
       await persistAuthSession({ ...session, refreshPending: true });
-      return revision === sessionRevision;
-    });
-  },
-  clearRefreshPending: async (token, userId, revision) => {
-    return queueSessionWrite(async () => {
-      if (revision !== sessionRevision) return false;
-      const session = await getAuthSession();
-      if (revision !== sessionRevision || !session || session.user.id !== userId ||
-          session.tokens.refreshToken !== token) return false;
-      const { refreshPending: _pending, ...current } = session;
-      await persistAuthSession(current);
       return revision === sessionRevision;
     });
   },
