@@ -15,7 +15,9 @@ interface AuthState {
   isHydrated: boolean;
   isLoggedIn: boolean;
   needsLogin: boolean;
+  needsLogoutHome: boolean;
   consumeLoginRedirect: () => void;
+  consumeLogoutHome: () => void;
   user: AuthUser | null;
   hydrateSession: () => Promise<void>;
   login: (session: AuthSession, isCurrent?: () => boolean) => Promise<void>;
@@ -33,6 +35,8 @@ interface AuthState {
 
 let sessionRevision = 0;
 let tokenVersion = 0;
+// Block restoration in this process even if all secure storage writes fail.
+let restoreBlocked = false;
 export const getAuthTokenVersion = () => tokenVersion;
 export const getAuthSessionRevision = () => sessionRevision;
 let writes: Promise<unknown> = Promise.resolve();
@@ -46,12 +50,22 @@ export const useAuthStore = create<AuthState>((set) => ({
   isHydrated: false,
   isLoggedIn: false,
   needsLogin: false,
+  needsLogoutHome: false,
+  consumeLogoutHome: () => set({ needsLogoutHome: false }),
   consumeLoginRedirect: () => set({ needsLogin: false }),
   user: null,
   hydrateSession: async () => {
     const revision = sessionRevision;
     await writes.catch(() => undefined);
-    const session = await getAuthSession();
+    let session: AuthSession | null = null;
+    if (!restoreBlocked) {
+      try {
+        session = await getAuthSession();
+      } catch {
+        if (revision !== sessionRevision) return;
+        restoreBlocked = true;
+      }
+    }
     if (revision !== sessionRevision) return;
 
     if (session) {
@@ -75,9 +89,15 @@ export const useAuthStore = create<AuthState>((set) => ({
       return;
     }
 
-    await queueSessionWrite(async () => {
-      if (revision === sessionRevision) await clearAuthSession();
-    });
+    if (!restoreBlocked) {
+      try {
+        await queueSessionWrite(async () => {
+          if (revision === sessionRevision) await clearAuthSession();
+        });
+      } catch {
+        // An unreadable session must not block the guest screen.
+      }
+    }
     if (revision !== sessionRevision) return;
     set({
       isHydrated: true,
@@ -89,7 +109,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (!isCurrent()) return;
     const revision = ++sessionRevision;
     // The old account must stop authorizing requests before storage is written.
-    set({ isLoggedIn: false, needsLogin: false, user: null });
+    set({ isLoggedIn: false, needsLogin: false, needsLogoutHome: false, user: null });
     const normalizedUser = normalizeAuthUser(session.user);
     await queueSessionWrite(async () => {
       if (revision !== sessionRevision || !isCurrent()) return;
@@ -106,22 +126,31 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (revision !== sessionRevision || !isCurrent()) return;
     queryClient.clear();
     useNotificationStore.setState({ unreadCount: 0 });
+    restoreBlocked = false;
     set({
       isHydrated: true,
       isLoggedIn: true,
       needsLogin: false,
+      needsLogoutHome: false,
       user: normalizedUser,
     });
   },
   logout: async (reason) => {
     ++sessionRevision;
-    set({ isHydrated: true, isLoggedIn: false, needsLogin: reason === 'expired', user: null });
+    restoreBlocked = true;
+    set({ isHydrated: true, isLoggedIn: false, needsLogin: reason === 'expired',
+      needsLogoutHome: reason !== 'expired', user: null });
     const clearSession = queueSessionWrite(async () => {
       let token: string | null = null;
       try {
         token = (await getAuthSession())?.tokens.refreshToken ?? null;
-      } finally {
+      } catch {
+        // Continue clearing storage even if reading the token failed.
+      }
+      try {
         await clearAuthSession();
+      } catch {
+        // Keep the token for server logout and block restoration in this process.
       }
       return token;
     });

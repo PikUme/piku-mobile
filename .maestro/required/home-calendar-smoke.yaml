@@ -19,6 +19,9 @@ name: Home calendar smoke
 - tapOn:
     text: "허용 안 함"
     optional: true
+- tapOn:
+    text: "지금 안 함"
+    optional: true
 - assertVisible:
     id: "home-calendar-grid"
 - assertVisible:

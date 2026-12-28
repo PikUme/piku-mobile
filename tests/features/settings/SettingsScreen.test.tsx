@@ -242,6 +242,7 @@ it('preserves a newer login when the previous logout finishes', async () => {
   await waitFor(() => expect(screen.getByTestId('settings-logout-button')).toBeTruthy());
   fireEvent.press(screen.getByTestId('settings-logout-button'));
   await waitFor(() => expect(remote).toHaveBeenCalled());
+  const redirectsBeforeNewLogin = routerMock.replace.mock.calls.length;
   await act(async () => {
     await useAuthStore.getState().login({
       user: { id: 'new', email: 'new@example.com', nickname: 'new' },
@@ -253,7 +254,7 @@ it('preserves a newer login when the previous logout finishes', async () => {
     useNotificationStore.setState({ unreadCount: 7 });
     finish();
   });
-  expect(routerMock.replace).not.toHaveBeenCalledWith('/');
+  expect(routerMock.replace).toHaveBeenCalledTimes(redirectsBeforeNewLogin);
   expect(useAuthStore.getState().user?.id).toBe('new');
   expect(useNotificationStore.getState().unreadCount).toBe(7);
   jest.restoreAllMocks();

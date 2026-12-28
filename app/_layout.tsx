@@ -19,6 +19,8 @@ export default function RootLayout() {
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
   const needsLogin = useAuthStore((state) => state.needsLogin);
   const consumeLoginRedirect = useAuthStore((state) => state.consumeLoginRedirect);
+  const needsLogoutHome = useAuthStore((state) => state.needsLogoutHome);
+  const consumeLogoutHome = useAuthStore((state) => state.consumeLogoutHome);
   const router = useRouter();
   const segments = useSegments() as readonly string[];
 
@@ -43,6 +45,18 @@ export default function RootLayout() {
       return;
     }
 
+    if (needsLogoutHome && !isLoggedIn) {
+      const onHome = !firstSegment || (firstSegment === '(tabs)' && (!secondSegment || secondSegment === 'index'));
+      if (onHome) {
+        consumeLogoutHome();
+        return;
+      }
+      if (requiresAuth) {
+        router.replace('/');
+        return;
+      }
+    }
+
     if (needsLogin && isAuthRoute) {
       consumeLoginRedirect();
       return;
@@ -56,7 +70,8 @@ export default function RootLayout() {
     if (isLoggedIn && isAuthRoute) {
       router.replace('/');
     }
-  }, [consumeLoginRedirect, isAuthRoute, isHydrated, isLoggedIn, needsLogin, requiresAuth, router]);
+  }, [consumeLoginRedirect, consumeLogoutHome, firstSegment, secondSegment, isAuthRoute,
+    isHydrated, isLoggedIn, needsLogin, needsLogoutHome, requiresAuth, router]);
 
   useEffect(() => {
     if (isHydrated) {

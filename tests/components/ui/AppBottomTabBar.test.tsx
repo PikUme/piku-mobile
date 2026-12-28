@@ -364,6 +364,7 @@ it('does not redirect or clear a newer login after a delayed logout', async () =
   fireEvent.press(screen.getByRole('button', { name: '더보기' }));
   fireEvent.press(screen.getByText('로그아웃'));
   await waitFor(() => expect(remote).toHaveBeenCalled());
+  const redirectsBeforeNewLogin = routerMock.replace.mock.calls.length;
   await act(async () => {
     await useAuthStore.getState().login({
       user: { id: 'new', email: 'new@example.com', nickname: 'new' },
@@ -374,7 +375,7 @@ it('does not redirect or clear a newer login after a delayed logout', async () =
     });
     finish();
   });
-  expect(routerMock.replace).not.toHaveBeenCalledWith('/');
+  expect(routerMock.replace).toHaveBeenCalledTimes(redirectsBeforeNewLogin);
   expect(useAuthStore.getState().user?.id).toBe('new');
   jest.restoreAllMocks();
 });

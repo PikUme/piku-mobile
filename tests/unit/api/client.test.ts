@@ -362,7 +362,7 @@ describe('concurrent member token rotation', () => {
   });
   beforeEach(async () => {
     jest.restoreAllMocks();
-    await sessionStorage.persistAuthSession({
+    await useAuthStore.getState().login({
       user: { id: 'same-user', email: 'same@example.com', nickname: 'n' },
       tokens,
     });
@@ -405,12 +405,15 @@ describe('concurrent member token rotation', () => {
       headers: new AxiosHeaders(),
     });
     let finishRefresh!: (value: any) => void;
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => { signalStarted = resolve; });
     const refresh = jest
       .spyOn(mobileAuthApi, 'reissueMobileTokens')
       .mockImplementation(
         () =>
           new Promise((resolve) => {
             finishRefresh = resolve;
+            signalStarted();
           }),
       );
     jest.spyOn(apiClient, 'request').mockResolvedValue({ data: { ok: true } });
@@ -418,7 +421,10 @@ describe('concurrent member token rotation', () => {
       responseErrorHandler(unauthorized(first)),
       responseErrorHandler(unauthorized(second)),
     ]);
-    while (!finishRefresh) await Promise.resolve();
+    await Promise.race([
+      started,
+      results.then(() => { throw new Error('Requests completed before refresh started'); }),
+    ]);
     finishRefresh({ message: 'ok', tokens: renewed });
     await expect(results).resolves.toHaveLength(2);
     expect(refresh).toHaveBeenCalledTimes(1);

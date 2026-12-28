@@ -60,7 +60,17 @@ export async function updateStoredUser(user: AuthUser) {
 }
 
 export async function clearAuthSession() {
-  await SecureStore.deleteItemAsync(AUTH_SESSION_KEY);
+  try {
+    await SecureStore.deleteItemAsync(AUTH_SESSION_KEY);
+  } catch {
+    // An invalid value prevents restoration if deletion is temporarily unavailable.
+    await SecureStore.setItemAsync(AUTH_SESSION_KEY, 'null');
+    try {
+      await SecureStore.deleteItemAsync(AUTH_SESSION_KEY);
+    } catch {
+      // The invalid value is already persisted.
+    }
+  }
 }
 
 let deviceIdInFlight: Promise<string> | null = null;

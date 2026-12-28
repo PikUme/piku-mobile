@@ -97,3 +97,18 @@ it('consumes the expiration redirect after reaching login and allows returning h
   screen.rerender(<RootLayout />);
   expect(routerMock.replace).not.toHaveBeenCalled();
 });
+
+it('returns an explicitly logged out user from a protected screen to home', async () => {
+  routerMock.replace.mockClear();
+  mockedUseSegments.mockReturnValue(['settings', 'index']);
+  useAuthStore.setState({
+    isHydrated: true, isLoggedIn: false, needsLogin: false, needsLogoutHome: true,
+    user: null, hydrateSession: jest.fn(async () => undefined),
+  });
+  const screen = render(<RootLayout />);
+  await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/'));
+  expect(routerMock.replace).not.toHaveBeenCalledWith('/login');
+  mockedUseSegments.mockReturnValue(['(tabs)', 'index']);
+  screen.rerender(<RootLayout />);
+  await waitFor(() => expect(useAuthStore.getState().needsLogoutHome).toBe(false));
+});
