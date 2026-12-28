@@ -22,7 +22,7 @@ import { BottomSheet } from '@/components/ui/BottomSheet';
 import { ListItemCard } from '@/components/ui/ListItemCard';
 import { logout as requestLogout } from '@/lib/api/auth';
 import { showConfirm } from '@/lib/ui/feedback';
-import { useAuthStore } from '@/store/authStore';
+import { getAuthSessionRevision, useAuthStore } from '@/store/authStore';
 import { colors, spacing } from '@/theme';
 
 interface TabItem {
@@ -86,13 +86,16 @@ export function AppBottomTabBar({
       '현재 세션을 종료하고 공개 홈으로 이동합니다.',
       () => {
         void (async () => {
+          const pending = localLogout();
+          const revision = getAuthSessionRevision();
           try {
-            await requestLogout();
+            const refreshToken = await pending;
+            await requestLogout(refreshToken);
           } catch {
             // 서버 로그아웃 실패와 무관하게 로컬 세션은 정리한다.
           } finally {
-            await localLogout();
-            router.replace('/');
+            if (revision === getAuthSessionRevision() && !useAuthStore.getState().isLoggedIn)
+              router.replace('/');
           }
         })();
       },

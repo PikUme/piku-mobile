@@ -20,8 +20,7 @@ import {
 import { logout as requestLogout } from '@/lib/api/auth';
 import { requestPushPermission } from '@/lib/push/notifications';
 import { showAlert, showConfirm } from '@/lib/ui/feedback';
-import { useAuthStore } from '@/store/authStore';
-import { useNotificationStore } from '@/store/notificationStore';
+import { getAuthSessionRevision, useAuthStore } from '@/store/authStore';
 import { colors, radius, spacing, typography } from '@/theme';
 
 const REMINDER_SETTINGS_ROUTE = '/settings/reminder' as Href;
@@ -146,7 +145,6 @@ export function SettingsScreen() {
 function SettingsScreenContent() {
   const router = useRouter();
   const logout = useAuthStore((state) => state.logout);
-  const setUnreadCount = useNotificationStore((state) => state.setUnreadCount);
   const [permissionStatus, setPermissionStatus] = useState<Notifications.PermissionStatus | 'unknown'>('unknown');
   const [isCheckingPermissions, setIsCheckingPermissions] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -201,15 +199,17 @@ function SettingsScreenContent() {
     showConfirm('로그아웃', '로그아웃하시겠습니까?', () => {
       void (async () => {
         setIsLoggingOut(true);
+        const pending = logout();
+        const revision = getAuthSessionRevision();
         try {
-          await requestLogout();
+          const refreshToken = await pending;
+          await requestLogout(refreshToken);
         } catch {
           // 서버 로그아웃 실패와 무관하게 클라이언트 로그아웃은 진행합니다.
         } finally {
-          await logout();
-          setUnreadCount(0);
           setIsLoggingOut(false);
-          router.replace('/');
+          if (revision === getAuthSessionRevision() && !useAuthStore.getState().isLoggedIn)
+            router.replace('/');
         }
       })();
     });

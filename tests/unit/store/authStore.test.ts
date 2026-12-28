@@ -33,8 +33,8 @@ describe('authStore', () => {
         tokenType: 'Bearer',
         accessToken: 'token-1',
         refreshToken: 'refresh-1',
-        accessTokenExpiresAt: 1_800_000_000_000,
-        refreshTokenExpiresAt: 1_800_604_800_000,
+        accessTokenExpiresAt: Date.now() + 60_000,
+        refreshTokenExpiresAt: Date.now() + 600_000,
       },
     });
 
@@ -72,8 +72,8 @@ describe('authStore', () => {
           tokenType: 'Bearer',
           accessToken: 'token-1',
           refreshToken: 'refresh-1',
-          accessTokenExpiresAt: 1_800_000_000_000,
-          refreshTokenExpiresAt: 1_800_604_800_000,
+          accessTokenExpiresAt: Date.now() + 60_000,
+          refreshTokenExpiresAt: Date.now() + 600_000,
         },
       }),
     );
@@ -96,8 +96,8 @@ describe('authStore', () => {
         tokenType: 'Bearer',
         accessToken: 'token-1',
         refreshToken: 'refresh-1',
-        accessTokenExpiresAt: 1_800_000_000_000,
-        refreshTokenExpiresAt: 1_800_604_800_000,
+        accessTokenExpiresAt: Date.now() + 60_000,
+        refreshTokenExpiresAt: Date.now() + 600_000,
       },
     });
 

@@ -159,8 +159,8 @@ describe('apiClient interceptors', () => {
         tokenType: 'Bearer',
         accessToken: 'expired-token',
         refreshToken: 'refresh-token',
-        accessTokenExpiresAt: 1_800_000_000_000,
-        refreshTokenExpiresAt: 1_800_604_800_000,
+        accessTokenExpiresAt: Date.now() + 60_000,
+        refreshTokenExpiresAt: Date.now() + 600_000,
       },
     });
     const updateTokensSpy = jest
@@ -221,8 +221,8 @@ describe('apiClient interceptors', () => {
         tokenType: 'Bearer',
         accessToken: 'expired-token',
         refreshToken: 'refresh-token',
-        accessTokenExpiresAt: 1_800_000_000_000,
-        refreshTokenExpiresAt: 1_800_604_800_000,
+        accessTokenExpiresAt: Date.now() + 60_000,
+        refreshTokenExpiresAt: Date.now() + 600_000,
       },
     });
     const clearSpy = jest
@@ -345,8 +345,8 @@ describe('concurrent member token rotation', () => {
     tokenType: 'Bearer',
     accessToken: 'expired',
     refreshToken: 'refresh-old',
-    accessTokenExpiresAt: 1,
-    refreshTokenExpiresAt: 2,
+    accessTokenExpiresAt: Date.now() + 60_000,
+    refreshTokenExpiresAt: Date.now() + 600_000,
   };
   const renewed = {
     tokenType: 'Bearer',
@@ -446,4 +446,43 @@ describe('concurrent member token rotation', () => {
     expect(refresh).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });
+});
+
+it('reuses a rotated access token even when a legacy server keeps the refresh token', async () => {
+  jest.restoreAllMocks();
+  const session = {
+    user: { id: 'legacy', email: 'legacy@example.com', nickname: 'legacy' },
+    tokens: {
+      tokenType: 'Bearer', accessToken: 'old-access', refreshToken: 'same-refresh',
+      accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+    },
+  };
+  await useAuthStore.getState().login(session);
+  const first = await requestHandler({ url: '/diary', headers: new AxiosHeaders() });
+  const late = await requestHandler({ url: '/friends', headers: new AxiosHeaders() });
+  const refresh = jest.spyOn(mobileAuthApi, 'reissueMobileTokens').mockResolvedValue({
+    message: 'ok',
+    tokens: {
+      tokenType: 'Bearer', accessToken: 'new-access', refreshToken: 'same-refresh',
+      accessTokenExpiresIn: 60, refreshTokenExpiresIn: 600,
+    },
+  });
+  const request = jest.spyOn(apiClient, 'request').mockResolvedValue({ data: {} });
+  const failure = (config: unknown) => ({ isAxiosError: true, config, response: { status: 401 } });
+  await responseErrorHandler(failure(first));
+  await responseErrorHandler(failure(late));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledTimes(2);
+  jest.restoreAllMocks();
+});
+
+it('rejects a successful response belonging to a previous login', async () => {
+  const responseHandler = (
+    apiClient.interceptors.response as unknown as {
+      handlers: { fulfilled: (value: unknown) => unknown }[];
+    }
+  ).handlers[0].fulfilled;
+  const config = await requestHandler({ url: '/diary', headers: new AxiosHeaders() });
+  await useAuthStore.getState().logout();
+  expect(() => responseHandler({ config, data: {} })).toThrow('회원 세션이 변경되었습니다.');
 });

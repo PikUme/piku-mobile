@@ -17,6 +17,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 export default function RootLayout() {
   const isHydrated = useAuthStore((state) => state.isHydrated);
   const isLoggedIn = useAuthStore((state) => state.isLoggedIn);
+  const needsLogin = useAuthStore((state) => state.needsLogin);
   const router = useRouter();
   const segments = useSegments() as readonly string[];
 
@@ -41,7 +42,7 @@ export default function RootLayout() {
       return;
     }
 
-    if (!isLoggedIn && requiresAuth) {
+    if (!isLoggedIn && (requiresAuth || (needsLogin && !isAuthRoute))) {
       router.replace('/login');
       return;
     }
@@ -49,7 +50,7 @@ export default function RootLayout() {
     if (isLoggedIn && isAuthRoute) {
       router.replace('/');
     }
-  }, [isAuthRoute, isHydrated, isLoggedIn, requiresAuth, router]);
+  }, [isAuthRoute, isHydrated, isLoggedIn, needsLogin, requiresAuth, router]);
 
   useEffect(() => {
     if (isHydrated) {

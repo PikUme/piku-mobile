@@ -6,7 +6,6 @@ import {
   getAuthSession,
   persistAuthSession,
   updateStoredUser,
-  updateStoredTokens,
 } from "@/lib/auth/sessionStorage";
 import type { AuthSession, AuthTokens, AuthUser } from "@/types/auth";
 import { queryClient } from "@/lib/queryClient";
@@ -15,10 +14,13 @@ import { useNotificationStore } from "@/store/notificationStore";
 interface AuthState {
   isHydrated: boolean;
   isLoggedIn: boolean;
+  needsLogin: boolean;
   user: AuthUser | null;
   hydrateSession: () => Promise<void>;
   login: (session: AuthSession, isCurrent?: () => boolean) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (reason?: 'expired') => Promise<string | null>;
+  markRefreshPending: (token: string, userId: string, revision: number) => Promise<boolean>;
+  clearRefreshPending: (token: string, userId: string, revision: number) => Promise<boolean>;
   dropSession: (isCurrent: () => boolean) => Promise<boolean>;
   updateTokens: (
     tokens: AuthTokens,
@@ -29,6 +31,8 @@ interface AuthState {
 }
 
 let sessionRevision = 0;
+let tokenVersion = 0;
+export const getAuthTokenVersion = () => tokenVersion;
 export const getAuthSessionRevision = () => sessionRevision;
 let writes: Promise<unknown> = Promise.resolve();
 const queueSessionWrite = <T>(write: () => Promise<T>) => {
@@ -40,6 +44,7 @@ const queueSessionWrite = <T>(write: () => Promise<T>) => {
 export const useAuthStore = create<AuthState>((set) => ({
   isHydrated: false,
   isLoggedIn: false,
+  needsLogin: false,
   user: null,
   hydrateSession: async () => {
     const revision = sessionRevision;
@@ -52,11 +57,26 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({
         isHydrated: true,
         isLoggedIn: true,
+        needsLogin: false,
         user: normalizedUser,
       });
+      if (session.tokens.refreshTokenExpiresAt <= Date.now()) {
+        if (revision === sessionRevision) await useAuthStore.getState().logout('expired');
+      } else if (session.tokens.accessTokenExpiresAt <= Date.now()) {
+        try {
+          const { refreshAuthSession } = await import('@/lib/auth/refreshSession');
+          await refreshAuthSession(session, revision, tokenVersion);
+        } catch {
+          // 인증 거절은 갱신 경로에서 정리하고 일시 오류는 세션을 유지한다.
+        }
+      }
       return;
     }
 
+    await queueSessionWrite(async () => {
+      if (revision === sessionRevision) await clearAuthSession();
+    });
+    if (revision !== sessionRevision) return;
     set({
       isHydrated: true,
       isLoggedIn: false,
@@ -85,21 +105,48 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({
       isHydrated: true,
       isLoggedIn: true,
+      needsLogin: false,
       user: normalizedUser,
     });
   },
-  logout: async () => {
+  logout: async (reason) => {
     ++sessionRevision;
-    set({
-      isHydrated: true,
-      isLoggedIn: false,
-      user: null,
+    set({ isHydrated: true, isLoggedIn: false, needsLogin: reason === 'expired', user: null });
+    const clearSession = queueSessionWrite(async () => {
+      let token: string | null = null;
+      try {
+        token = (await getAuthSession())?.tokens.refreshToken ?? null;
+      } finally {
+        await clearAuthSession();
+      }
+      return token;
     });
-    const clearSession = queueSessionWrite(clearAuthSession);
     const cancelQueries = queryClient.cancelQueries();
     queryClient.clear();
     useNotificationStore.setState({ unreadCount: 0 });
-    await Promise.all([clearSession, cancelQueries]);
+    const [token] = await Promise.all([clearSession, cancelQueries]);
+    return token;
+  },
+  markRefreshPending: async (token, userId, revision) => {
+    return queueSessionWrite(async () => {
+      if (revision !== sessionRevision) return false;
+      const session = await getAuthSession();
+      if (revision !== sessionRevision || !session || session.user.id !== userId ||
+          session.tokens.refreshToken !== token || session.refreshPending) return false;
+      await persistAuthSession({ ...session, refreshPending: true });
+      return revision === sessionRevision;
+    });
+  },
+  clearRefreshPending: async (token, userId, revision) => {
+    return queueSessionWrite(async () => {
+      if (revision !== sessionRevision) return false;
+      const session = await getAuthSession();
+      if (revision !== sessionRevision || !session || session.user.id !== userId ||
+          session.tokens.refreshToken !== token) return false;
+      const { refreshPending: _pending, ...current } = session;
+      await persistAuthSession(current);
+      return revision === sessionRevision;
+    });
   },
   dropSession: async (isCurrent) => {
     if (!isCurrent()) return false;
@@ -129,8 +176,11 @@ export const useAuthStore = create<AuthState>((set) => ({
           session.tokens.refreshToken === tokens.refreshToken
         );
       }
-      await updateStoredTokens(tokens);
-      return revision === sessionRevision;
+      const { refreshPending: _pending, ...current } = session;
+      await persistAuthSession({ ...current, tokens });
+      if (revision !== sessionRevision) return false;
+      ++tokenVersion;
+      return true;
     });
   },
   setUser: async (user, isCurrent = () => true) => {

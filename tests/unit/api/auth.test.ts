@@ -88,7 +88,7 @@ describe('auth api', () => {
 
     expect(mobileAuthClient.post).toHaveBeenCalledWith('/mobile/auth/reissue', {
       refreshToken: 'refresh-token',
-    });
+    }, { headers: { 'Device-Id': expect.any(String) } });
     expect(result.tokens.accessToken).toBe('reissued-access-token');
   });
 
@@ -117,7 +117,7 @@ describe('auth api', () => {
 
     expect(apiClient.post).toHaveBeenCalledWith('/mobile/auth/logout', {
       refreshToken: 'refresh-token',
-    });
+    }, { headers: { 'Device-Id': expect.any(String) } });
     expect(result).toEqual({ message: '로그아웃 완료' });
   });
 

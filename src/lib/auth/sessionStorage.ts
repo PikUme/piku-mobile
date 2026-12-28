@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-import type { AuthSession, AuthTokens, AuthUser } from '@/types/auth';
+import type { AuthSession, AuthUser } from '@/types/auth';
 
 const AUTH_SESSION_KEY = 'pikume.auth.session';
 const DEVICE_ID_KEY = 'pikume.device.id';
@@ -20,9 +20,19 @@ export async function getAuthSession(): Promise<AuthSession | null> {
   }
 
   try {
-    return JSON.parse(rawSession) as AuthSession;
+    const session = JSON.parse(rawSession) as Partial<AuthSession> | null;
+    const tokens = session?.tokens;
+    if (!session?.user || typeof session.user.id !== 'string' || !session.user.id ||
+        !tokens || typeof tokens.tokenType !== 'string' || !tokens.tokenType ||
+        typeof tokens.accessToken !== 'string' || !tokens.accessToken ||
+        typeof tokens.refreshToken !== 'string' || !tokens.refreshToken ||
+        !Number.isFinite(tokens.accessTokenExpiresAt) ||
+        !Number.isFinite(tokens.refreshTokenExpiresAt)) {
+      throw new Error('Invalid stored session');
+    }
+    return session as AuthSession;
   } catch {
-    await SecureStore.deleteItemAsync(AUTH_SESSION_KEY);
+    // Reads must not delete a newer session written concurrently.
     return null;
   }
 }
@@ -49,23 +59,13 @@ export async function updateStoredUser(user: AuthUser) {
   });
 }
 
-export async function updateStoredTokens(tokens: AuthTokens) {
-  const session = await getAuthSession();
-  if (!session) {
-    return;
-  }
-
-  await persistAuthSession({
-    ...session,
-    tokens,
-  });
-}
-
 export async function clearAuthSession() {
   await SecureStore.deleteItemAsync(AUTH_SESSION_KEY);
 }
 
-export async function getOrCreateDeviceId() {
+let deviceIdInFlight: Promise<string> | null = null;
+
+async function loadOrCreateDeviceId() {
   const currentDeviceId = await SecureStore.getItemAsync(DEVICE_ID_KEY);
   if (currentDeviceId) {
     return currentDeviceId;
@@ -74,4 +74,15 @@ export async function getOrCreateDeviceId() {
   const nextDeviceId = createDeviceId();
   await SecureStore.setItemAsync(DEVICE_ID_KEY, nextDeviceId);
   return nextDeviceId;
+}
+
+export function getOrCreateDeviceId(): Promise<string> {
+  if (!deviceIdInFlight) {
+    const pending = loadOrCreateDeviceId();
+    deviceIdInFlight = pending;
+    void pending.finally(() => {
+      if (deviceIdInFlight === pending) deviceIdInFlight = null;
+    }).catch(() => {});
+  }
+  return deviceIdInFlight;
 }

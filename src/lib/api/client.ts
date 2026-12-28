@@ -1,12 +1,12 @@
 import axios, { AxiosHeaders, type AxiosRequestConfig } from 'axios';
 
 import { getAuthSession } from '@/lib/auth/sessionStorage';
-import { mapMobileTokens, reissueMobileTokens } from '@/lib/api/mobileAuth';
+import { refreshAuthSession } from '@/lib/auth/refreshSession';
 import { env } from '@/lib/env';
 import {
   normalizeApiError,
 } from '@/lib/api/errors';
-import { getAuthSessionRevision, useAuthStore } from '@/store/authStore';
+import { getAuthSessionRevision, getAuthTokenVersion, useAuthStore } from '@/store/authStore';
 import type { AuthTokens } from '@/types/auth';
 
 const PUBLIC_AUTH_PATHS = new Set([
@@ -37,6 +37,7 @@ declare module 'axios' {
     _sessionRevision?: number;
     _sessionRefreshToken?: string;
     _sessionUserId?: string;
+    _tokenVersion?: number;
   }
 }
 const isAnonymous = (config?: AxiosRequestConfig) =>
@@ -48,7 +49,12 @@ apiClient.interceptors.request.use(async (config) => {
     return config;
   }
   const revision = config._sessionRevision ?? getAuthSessionRevision();
-  const session = await getAuthSession();
+  let version: number;
+  let session: Awaited<ReturnType<typeof getAuthSession>>;
+  do {
+    version = getAuthTokenVersion();
+    session = await getAuthSession();
+  } while (revision === getAuthSessionRevision() && version !== getAuthTokenVersion());
   if (
     revision !== getAuthSessionRevision() ||
     (config._retry && config._sessionUserId !== session?.user.id)
@@ -57,51 +63,13 @@ apiClient.interceptors.request.use(async (config) => {
   }
   const token = session?.tokens.accessToken;
   config.headers.delete('Authorization');
-  if (token) config.headers.set('Authorization', `Bearer ${token}`);
+  if (token) config.headers.set('Authorization', (session?.tokens.tokenType ?? 'Bearer') + ' ' + token);
   config._sessionRevision = revision;
+  config._tokenVersion = version;
   config._sessionRefreshToken = session?.tokens.refreshToken;
   config._sessionUserId = session?.user.id;
   return config;
 });
-async function invalidateSession() {
-  await useAuthStore.getState().logout();
-}
-let refreshInFlight: {
-  token: string;
-  revision: number;
-  promise: Promise<AuthTokens>;
-} | null = null;
-function refreshOnce(
-  token: string,
-  userId: string,
-  revision: number,
-): Promise<AuthTokens> {
-  if (refreshInFlight?.token === token && refreshInFlight.revision === revision)
-    return refreshInFlight.promise;
-  // Keep refresh and its serialized persistence in the same flight. Otherwise a
-  // second response could try the consumed refresh token while storage is pending.
-  const promise = (async () => {
-    const reissued = await reissueMobileTokens(token);
-    const latest = await getAuthSession();
-    if (getAuthSessionRevision() !== revision || latest?.user.id !== userId)
-      throw Object.assign(new Error('회원 세션이 변경되었습니다.'), {
-        code: 'SESSION_CHANGED',
-      });
-    const tokens = mapMobileTokens(reissued.tokens);
-    if (!(await useAuthStore.getState().updateTokens(tokens, token, userId)))
-      throw Object.assign(new Error('회원 세션이 변경되었습니다.'), {
-        code: 'SESSION_CHANGED',
-      });
-    return tokens;
-  })();
-  refreshInFlight = { token, revision, promise };
-  void promise
-    .finally(() => {
-      if (refreshInFlight?.promise === promise) refreshInFlight = null;
-    })
-    .catch(() => {});
-  return promise;
-}
 function retryWithTokens(
   config: AxiosRequestConfig,
   tokens: AuthTokens,
@@ -109,6 +77,7 @@ function retryWithTokens(
   revision: number,
 ) {
   config._retry = true;
+  config._tokenVersion = getAuthTokenVersion();
   config._sessionRevision = revision;
   config._sessionRefreshToken = tokens.refreshToken;
   config._sessionUserId = userId;
@@ -122,7 +91,12 @@ function retryWithTokens(
   return apiClient.request(config);
 }
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const revision = response.config._sessionRevision;
+    if (revision !== undefined && revision !== getAuthSessionRevision())
+      throw Object.assign(new Error('회원 세션이 변경되었습니다.'), { code: 'SESSION_CHANGED' });
+    return response;
+  },
   async (error) => {
     const normalized = normalizeApiError(error);
     const config = error?.config as AxiosRequestConfig | undefined;
@@ -144,7 +118,9 @@ apiClient.interceptors.response.use(
     if (
       session &&
       config._sessionRevision !== undefined &&
-      config._sessionRefreshToken !== session.tokens.refreshToken
+      (config._tokenVersion !== undefined
+        ? config._tokenVersion !== getAuthTokenVersion()
+        : config._sessionRefreshToken !== session.tokens.refreshToken)
     ) {
       // A retried request may itself become stale after another rotation. Do not
       // invalidate the newer valid session or exceed the single-retry limit.
@@ -152,26 +128,18 @@ apiClient.interceptors.response.use(
       return retryWithTokens(config, session.tokens, session.user.id, revision);
     }
     if (config._retry || !session?.tokens.refreshToken) {
-      await invalidateSession();
+      if (revision === getAuthSessionRevision()) await useAuthStore.getState().logout('expired');
       throw normalized;
     }
-    const token = session.tokens.refreshToken;
     let tokens: AuthTokens;
     try {
-      tokens = await refreshOnce(token, session.user.id, revision);
+      tokens = await refreshAuthSession(
+        session, revision, config._tokenVersion ?? getAuthTokenVersion(),
+      );
     } catch (refreshError) {
       const refreshFailure = normalizeApiError(refreshError);
-      if (refreshFailure.code === 'SESSION_CHANGED') throw normalized;
-      const latest = await getAuthSession();
-      if (
-        revision === getAuthSessionRevision() &&
-        refreshFailure.status === 401 &&
-        latest?.tokens.refreshToken === token &&
-        latest.user.id === session.user.id
-      ) {
-        await invalidateSession();
+      if (refreshFailure.code === 'SESSION_CHANGED' || refreshFailure.status === 401)
         throw normalized;
-      }
       throw refreshFailure;
     }
     if (getAuthSessionRevision() !== revision) throw normalized;

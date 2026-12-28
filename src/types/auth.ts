@@ -18,6 +18,7 @@ export interface AuthTokens {
 export interface AuthSession {
   tokens: AuthTokens;
   user: AuthUser;
+  refreshPending?: boolean;
 }
 
 export interface LoginPayload {

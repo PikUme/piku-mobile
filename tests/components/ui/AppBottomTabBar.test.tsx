@@ -352,4 +352,31 @@ describe('AppBottomTabBar', () => {
     const screen = render(<AppBottomTabBar />);
     expect(screen.queryByTestId('bottom-tab-bar')).toBeNull();
   });
+it('does not redirect or clear a newer login after a delayed logout', async () => {
+  routerMock.replace.mockClear();
+  logIn();
+  let finish!: () => void;
+  const remote = jest.spyOn(authApi, 'logout').mockImplementation(() =>
+    new Promise((resolve) => { finish = () => resolve({ message: 'ok' }); }),
+  );
+  jest.spyOn(feedback, 'showConfirm').mockImplementation((_title, _body, confirm) => confirm());
+  const screen = render(<AppBottomTabBar />);
+  fireEvent.press(screen.getByRole('button', { name: '더보기' }));
+  fireEvent.press(screen.getByText('로그아웃'));
+  await waitFor(() => expect(remote).toHaveBeenCalled());
+  await act(async () => {
+    await useAuthStore.getState().login({
+      user: { id: 'new', email: 'new@example.com', nickname: 'new' },
+      tokens: {
+        tokenType: 'Bearer', accessToken: 'new-access', refreshToken: 'new-refresh',
+        accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+      },
+    });
+    finish();
+  });
+  expect(routerMock.replace).not.toHaveBeenCalledWith('/');
+  expect(useAuthStore.getState().user?.id).toBe('new');
+  jest.restoreAllMocks();
+});
+
 });

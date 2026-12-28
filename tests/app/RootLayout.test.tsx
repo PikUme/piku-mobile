@@ -17,6 +17,7 @@ describe('RootLayout auth guard', () => {
       ...useAuthStore.getState(),
       isHydrated: true,
       isLoggedIn: false,
+      needsLogin: false,
       user: null,
       hydrateSession: jest.fn(async () => undefined),
     });
@@ -56,4 +57,25 @@ describe('RootLayout auth guard', () => {
 
     expect(() => render(<RootLayout />)).not.toThrow();
   });
+});
+
+it('redirects an expired session from the public home to login', async () => {
+  mockedUseSegments.mockReturnValue(['(tabs)', 'index']);
+  useAuthStore.setState({
+    isHydrated: true, isLoggedIn: false, needsLogin: true, user: null,
+    hydrateSession: jest.fn(async () => undefined),
+  });
+  render(<RootLayout />);
+  await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/login'));
+});
+
+it('keeps an explicit logout on the public home', async () => {
+  mockedUseSegments.mockReturnValue(['(tabs)', 'index']);
+  useAuthStore.setState({
+    isHydrated: true, isLoggedIn: false, needsLogin: false, user: null,
+    hydrateSession: jest.fn(async () => undefined),
+  });
+  routerMock.replace.mockClear();
+  render(<RootLayout />);
+  expect(routerMock.replace).not.toHaveBeenCalled();
 });

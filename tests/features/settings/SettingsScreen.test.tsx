@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import * as ExpoNotifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { Linking } from 'react-native';
@@ -232,4 +232,31 @@ describe('SettingsScreen', () => {
     expect(useAuthStore.getState().isLoggedIn).toBe(false);
     expect(useNotificationStore.getState().unreadCount).toBe(0);
   });
+it('preserves a newer login when the previous logout finishes', async () => {
+  let finish!: () => void;
+  const remote = jest.spyOn(authApi, 'logout').mockImplementation(() =>
+    new Promise((resolve) => { finish = () => resolve({ message: 'ok' }); }),
+  );
+  jest.spyOn(feedback, 'showConfirm').mockImplementation((_title, _message, confirm) => confirm());
+  const screen = renderWithProviders(<SettingsScreen />);
+  await waitFor(() => expect(screen.getByTestId('settings-logout-button')).toBeTruthy());
+  fireEvent.press(screen.getByTestId('settings-logout-button'));
+  await waitFor(() => expect(remote).toHaveBeenCalled());
+  await act(async () => {
+    await useAuthStore.getState().login({
+      user: { id: 'new', email: 'new@example.com', nickname: 'new' },
+      tokens: {
+        tokenType: 'Bearer', accessToken: 'new-access', refreshToken: 'new-refresh',
+        accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+      },
+    });
+    useNotificationStore.setState({ unreadCount: 7 });
+    finish();
+  });
+  expect(routerMock.replace).not.toHaveBeenCalledWith('/');
+  expect(useAuthStore.getState().user?.id).toBe('new');
+  expect(useNotificationStore.getState().unreadCount).toBe(7);
+  jest.restoreAllMocks();
+});
+
 });

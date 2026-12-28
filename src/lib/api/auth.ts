@@ -30,7 +30,7 @@ interface MobileAuthResponse {
   message: string;
   user: {
     id: string;
-    email: string;
+    email?: string;
     nickname: string;
     avatar?: string;
     avatarUrl?: string;
@@ -133,7 +133,8 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
     const user = response.data?.user;
     const tokens = response.data?.tokens;
 
-    if (!user || !tokens) {
+    if (!user || typeof user.id !== 'string' || !user.id.trim() ||
+        typeof user.nickname !== 'string' || !user.nickname.trim() || !tokens) {
       throw new Error('Login payload is incomplete.');
     }
 
@@ -413,16 +414,18 @@ export async function resetPassword(payload: PasswordResetPayload) {
   }
 }
 
-export async function logout() {
-  const refreshToken = await getRefreshToken();
+export async function logout(capturedRefreshToken?: string | null) {
+  const refreshToken = capturedRefreshToken === undefined
+    ? await getRefreshToken() : capturedRefreshToken;
 
   if (!refreshToken) {
     return { message: '로그아웃 완료' };
   }
 
+  const deviceId = await getOrCreateDeviceId();
   const response = await apiClient.post('/mobile/auth/logout', {
     refreshToken,
-  });
+  }, { headers: { 'Device-Id': deviceId } });
 
   return response.data;
 }
