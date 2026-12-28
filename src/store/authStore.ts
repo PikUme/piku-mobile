@@ -15,6 +15,7 @@ interface AuthState {
   isHydrated: boolean;
   isLoggedIn: boolean;
   needsLogin: boolean;
+  consumeLoginRedirect: () => void;
   user: AuthUser | null;
   hydrateSession: () => Promise<void>;
   login: (session: AuthSession, isCurrent?: () => boolean) => Promise<void>;
@@ -45,6 +46,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isHydrated: false,
   isLoggedIn: false,
   needsLogin: false,
+  consumeLoginRedirect: () => set({ needsLogin: false }),
   user: null,
   hydrateSession: async () => {
     const revision = sessionRevision;
@@ -86,6 +88,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (session, isCurrent = () => true) => {
     if (!isCurrent()) return;
     const revision = ++sessionRevision;
+    // The old account must stop authorizing requests before storage is written.
+    set({ isLoggedIn: false, needsLogin: false, user: null });
     const normalizedUser = normalizeAuthUser(session.user);
     await queueSessionWrite(async () => {
       if (revision !== sessionRevision || !isCurrent()) return;

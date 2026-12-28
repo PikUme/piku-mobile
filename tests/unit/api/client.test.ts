@@ -486,3 +486,79 @@ it('rejects a successful response belonging to a previous login', async () => {
   await useAuthStore.getState().logout();
   expect(() => responseHandler({ config, data: {} })).toThrow('회원 세션이 변경되었습니다.');
 });
+
+it('does not send the previous bearer while logout storage deletion is pending', async () => {
+  const session = {
+    user: { id: 'old', email: 'old@example.com', nickname: 'old' },
+    tokens: {
+      tokenType: 'Bearer', accessToken: 'old-access', refreshToken: 'old-refresh',
+      accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+    },
+  };
+  await useAuthStore.getState().login(session);
+  const clear = sessionStorage.clearAuthSession;
+  let finish!: () => void;
+  let started!: () => void;
+  const ready = new Promise<void>((resolve) => { started = resolve; });
+  jest.spyOn(sessionStorage, 'clearAuthSession').mockImplementation(async () => {
+    started();
+    await new Promise<void>((resolve) => { finish = resolve; });
+    await clear();
+  });
+  const pending = useAuthStore.getState().logout();
+  await ready;
+  try {
+    const config = await requestHandler({
+      url: '/feed', headers: new AxiosHeaders({ Authorization: 'Bearer old-access' }),
+    }) as { headers: AxiosHeaders; _sessionUserId?: string };
+    expect(config.headers.get('Authorization')).toBeUndefined();
+    expect(config._sessionUserId).toBeUndefined();
+    await expect(responseErrorHandler({
+      isAxiosError: true, config, response: { status: 401 },
+    })).rejects.toMatchObject({ status: 401 });
+    expect(useAuthStore.getState().needsLogin).toBe(false);
+  } finally {
+    finish();
+    await pending;
+    jest.restoreAllMocks();
+  }
+});
+
+it('does not attach an old account while a new login is being persisted', async () => {
+  const session = {
+    user: { id: 'old', email: 'old@example.com', nickname: 'old' },
+    tokens: {
+      tokenType: 'Bearer', accessToken: 'old-access', refreshToken: 'old-refresh',
+      accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+    },
+  };
+  await useAuthStore.getState().login(session);
+  const persist = sessionStorage.persistAuthSession;
+  let finish!: () => void;
+  let started!: () => void;
+  const ready = new Promise<void>((resolve) => { started = resolve; });
+  jest.spyOn(sessionStorage, 'persistAuthSession').mockImplementation(async (next) => {
+    started();
+    await new Promise<void>((resolve) => { finish = resolve; });
+    await persist(next);
+  });
+  const pending = useAuthStore.getState().login({
+    ...session, user: { id: 'new', email: 'new@example.com', nickname: 'new' },
+    tokens: { ...session.tokens, accessToken: 'new-access', refreshToken: 'new-refresh' },
+  });
+  await ready;
+  try {
+    const config = await requestHandler({ url: '/feed', headers: new AxiosHeaders() }) as {
+      headers: AxiosHeaders;
+    };
+    expect(config.headers.get('Authorization')).toBeUndefined();
+  } finally {
+    finish();
+    await pending;
+    jest.restoreAllMocks();
+  }
+  const config = await requestHandler({ url: '/feed', headers: new AxiosHeaders() }) as {
+    headers: AxiosHeaders;
+  };
+  expect(config.headers.get('Authorization')).toBe('Bearer new-access');
+});

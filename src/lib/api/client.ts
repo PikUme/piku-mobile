@@ -53,7 +53,7 @@ apiClient.interceptors.request.use(async (config) => {
   let session: Awaited<ReturnType<typeof getAuthSession>>;
   do {
     version = getAuthTokenVersion();
-    session = await getAuthSession();
+    session = useAuthStore.getState().isLoggedIn ? await getAuthSession() : null;
   } while (revision === getAuthSessionRevision() && version !== getAuthTokenVersion());
   if (
     revision !== getAuthSessionRevision() ||
@@ -61,7 +61,7 @@ apiClient.interceptors.request.use(async (config) => {
   ) {
     throw new Error('회원 세션이 변경되었습니다.');
   }
-  const token = session?.tokens.accessToken;
+  const token = useAuthStore.getState().isLoggedIn ? session?.tokens.accessToken : undefined;
   config.headers.delete('Authorization');
   if (token) config.headers.set('Authorization', (session?.tokens.tokenType ?? 'Bearer') + ' ' + token);
   config._sessionRevision = revision;
@@ -101,6 +101,8 @@ apiClient.interceptors.response.use(
     const normalized = normalizeApiError(error);
     const config = error?.config as AxiosRequestConfig | undefined;
     if (isAnonymous(config)) throw normalized;
+    // Guest requests must never consult a previous account's pending deletion.
+    if (config?._sessionRevision !== undefined && !config._sessionUserId) throw normalized;
     const revision = config?._sessionRevision ?? getAuthSessionRevision();
     const session = await getAuthSession();
     if (
