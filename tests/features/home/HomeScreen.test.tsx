@@ -218,21 +218,26 @@ describe('HomeScreen', () => {
   });
 
   it('does not open compose for a future date on my calendar', async () => {
-    const screen = renderWithProviders(<HomeScreen />);
-    const currentMonth = startOfCalendarMonth(new Date());
-    const futureDay = createCalendarMonthDays(currentMonth).find(
-      (day) => day.isCurrentMonth && day.isFuture,
-    );
+    const now = new Date();
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1, 12);
+    jest.useFakeTimers({ now: firstDay });
+    try {
+      const screen = renderWithProviders(<HomeScreen />);
+      const futureDay = createCalendarMonthDays(startOfCalendarMonth(firstDay)).find(
+        (day) => day.isCurrentMonth && day.isFuture,
+      );
 
-    expect(futureDay).toBeDefined();
-    await waitFor(() => expect(screen.getByTestId('home-calendar-grid')).toBeTruthy());
+      expect(futureDay).toBeDefined();
+      await waitFor(() => expect(screen.getByTestId('home-calendar-grid')).toBeTruthy());
+      routerMock.push.mockClear();
 
-    routerMock.push.mockClear();
+      fireEvent.press(
+        screen.getByTestId(`home-calendar-current-day-${futureDay!.date.getDate()}`),
+      );
 
-    fireEvent.press(
-      screen.getByTestId(`home-calendar-current-day-${futureDay!.date.getDate()}`),
-    );
-
-    expect(routerMock.push).not.toHaveBeenCalled();
+      expect(routerMock.push).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
