@@ -2,14 +2,19 @@ import { create } from "zustand";
 
 import { normalizeAuthUser } from "@/lib/auth/normalizeAuthUser";
 import {
+  allowAuthSessionRestore,
   clearAuthSession,
   getAuthSession,
   persistAuthSession,
-  updateStoredUser,
 } from "@/lib/auth/sessionStorage";
 import type { AuthSession, AuthTokens, AuthUser } from "@/types/auth";
 import { queryClient } from "@/lib/queryClient";
 import { useNotificationStore } from "@/store/notificationStore";
+
+interface LogoutResult {
+  refreshToken: string | null;
+  retryCleanup?: () => Promise<boolean>;
+}
 
 interface AuthState {
   isHydrated: boolean;
@@ -21,7 +26,7 @@ interface AuthState {
   user: AuthUser | null;
   hydrateSession: () => Promise<void>;
   login: (session: AuthSession, isCurrent?: () => boolean) => Promise<void>;
-  logout: (reason?: 'expired') => Promise<string | null>;
+  logout: (reason?: 'expired') => Promise<LogoutResult>;
   markRefreshPending: (token: string, userId: string, revision: number) => Promise<boolean>;
   dropSession: (isCurrent: () => boolean) => Promise<boolean>;
   updateTokens: (
@@ -77,7 +82,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
       if (session.tokens.refreshTokenExpiresAt <= Date.now()) {
         if (revision === sessionRevision) await useAuthStore.getState().logout('expired');
-      } else if (session.tokens.accessTokenExpiresAt <= Date.now()) {
+      } else if (!session.refreshPending && session.tokens.accessTokenExpiresAt <= Date.now()) {
         try {
           const { refreshAuthSession } = await import('@/lib/auth/refreshSession');
           await refreshAuthSession(session, revision, tokenVersion);
@@ -107,17 +112,31 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (session, isCurrent = () => true) => {
     if (!isCurrent()) return;
     const revision = ++sessionRevision;
+    restoreBlocked = true;
     // The old account must stop authorizing requests before storage is written.
     set({ isLoggedIn: false, needsLogin: false, needsLogoutHome: false, user: null });
     const normalizedUser = normalizeAuthUser(session.user);
     await queueSessionWrite(async () => {
       if (revision !== sessionRevision || !isCurrent()) return;
-      const previous = await getAuthSession();
-      if (revision !== sessionRevision || !isCurrent()) return;
-      await persistAuthSession({ ...session, user: normalizedUser });
-      if (revision === sessionRevision && !isCurrent()) {
-        if (previous) await persistAuthSession(previous);
-        else await clearAuthSession();
+      try {
+        const previous = await getAuthSession();
+        if (revision !== sessionRevision || !isCurrent()) return;
+        await persistAuthSession({ ...session, user: normalizedUser });
+        if (revision === sessionRevision && isCurrent()) await allowAuthSessionRestore();
+        if (revision === sessionRevision && !isCurrent()) {
+          if (previous) await persistAuthSession(previous);
+          else await clearAuthSession();
+        }
+      } catch (error) {
+        // A failed replacement must not restore the previous account on restart.
+        if (revision === sessionRevision) {
+          try {
+            await clearAuthSession();
+          } catch {
+            // Keep restoration blocked in this process if storage is unavailable.
+          }
+        }
+        throw error;
       }
     });
     if (revision !== sessionRevision || !isCurrent()) return;
@@ -135,21 +154,25 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
   },
   logout: async (reason) => {
-    ++sessionRevision;
+    const revision = ++sessionRevision;
     restoreBlocked = true;
     set({ isHydrated: true, isLoggedIn: false, needsLogin: reason === 'expired',
       needsLogoutHome: reason !== 'expired', user: null });
+    let storageFailed = false;
     const clearSession = queueSessionWrite(async () => {
       let token: string | null = null;
-      try {
-        token = (await getAuthSession())?.tokens.refreshToken ?? null;
-      } catch {
-        // Continue clearing storage even if reading the token failed.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          token = (await getAuthSession())?.tokens.refreshToken ?? null;
+          break;
+        } catch {
+          // Retry a transient read failure before clearing the session.
+        }
       }
       try {
         await clearAuthSession();
       } catch {
-        // Keep the token for server logout and block restoration in this process.
+        storageFailed = true;
       }
       return token;
     });
@@ -157,7 +180,19 @@ export const useAuthStore = create<AuthState>((set) => ({
     queryClient.clear();
     useNotificationStore.setState({ unreadCount: 0 });
     const [token] = await Promise.all([clearSession, cancelQueries]);
-    return token;
+    if (!storageFailed) return { refreshToken: token };
+    return {
+      refreshToken: token,
+      retryCleanup: () => queueSessionWrite(async () => {
+        if (revision !== sessionRevision) return true;
+        try {
+          await clearAuthSession();
+          return true;
+        } catch {
+          return false;
+        }
+      }),
+    };
   },
   markRefreshPending: async (token, userId, revision) => {
     return queueSessionWrite(async () => {
@@ -206,16 +241,18 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   setUser: async (user, isCurrent = () => true) => {
     const revision = sessionRevision;
+    const ownsSession = () => revision === sessionRevision && isCurrent() &&
+      useAuthStore.getState().isLoggedIn && useAuthStore.getState().user?.id === user.id;
+    if (!ownsSession()) return;
     const normalizedUser = normalizeAuthUser(user);
     await queueSessionWrite(async () => {
-      if (revision !== sessionRevision || !isCurrent()) return;
+      if (!ownsSession()) return;
       const previous = await getAuthSession();
-      if (revision !== sessionRevision || !isCurrent()) return;
-      await updateStoredUser(normalizedUser);
-      if (revision === sessionRevision && !isCurrent() && previous)
+      if (!ownsSession() || previous?.user.id !== user.id) return;
+      await persistAuthSession({ ...previous, user: normalizedUser });
+      if (revision === sessionRevision && !isCurrent())
         await persistAuthSession(previous);
+      else if (ownsSession()) set({ user: normalizedUser });
     });
-    if (revision !== sessionRevision || !isCurrent()) return;
-    set({ user: normalizedUser });
   },
 }));

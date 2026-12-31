@@ -6,6 +6,8 @@ import type { AuthSession, AuthTokens } from '@/types/auth';
 
 type Flight = { revision: number; version: number; promise: Promise<AuthTokens> };
 let flight: Flight | null = null;
+let uncertainVersion = 0;
+export const getRefreshFailureVersion = () => uncertainVersion;
 
 const sessionChanged = () => Object.assign(new Error('회원 세션이 변경되었습니다.'), {
   code: 'SESSION_CHANGED',
@@ -50,7 +52,10 @@ export function refreshAuthSession(
       const status = normalizeApiError(error).status;
       if (status === 401) {
         await clearIfCurrent(revision);
-      } // Other failures remain pending because the token may have been consumed.
+      } else if (getAuthSessionRevision() === revision) {
+        // Requests already sent cannot establish that the current session is invalid.
+        uncertainVersion++;
+      }
       throw error;
     }
     if (getAuthSessionRevision() !== revision) throw sessionChanged();

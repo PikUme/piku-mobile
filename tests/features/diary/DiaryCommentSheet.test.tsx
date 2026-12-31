@@ -1,3 +1,4 @@
+import { loginTestUser } from '../../test-utils/authSession';
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 
@@ -17,7 +18,7 @@ const originalConsoleError = console.error;
 describe('DiaryCommentSheet', () => {
   let consoleErrorSpy: jest.SpyInstance;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation((...args) => {
       const message = args
         .map((argument) => (typeof argument === 'string' ? argument : String(argument)))
@@ -30,17 +31,7 @@ describe('DiaryCommentSheet', () => {
       originalConsoleError(...args);
     });
     routerMock.push.mockClear();
-    useAuthStore.setState({
-      ...useAuthStore.getState(),
-      isHydrated: true,
-      isLoggedIn: true,
-      user: {
-        id: 'user-1',
-        email: 'test@gmail.com',
-        nickname: 'test',
-        avatar: '',
-      },
-    });
+    await loginTestUser();
   });
 
   afterEach(() => {

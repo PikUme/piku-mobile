@@ -4,6 +4,7 @@ import type { AuthSession, AuthUser } from '@/types/auth';
 
 const AUTH_SESSION_KEY = 'pikume.auth.session';
 const DEVICE_ID_KEY = 'pikume.device.id';
+const SESSION_INVALIDATED_KEY = 'pikume.auth.invalidated';
 
 const createDeviceId = () =>
   `pikume-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -13,6 +14,8 @@ export async function persistAuthSession(session: AuthSession) {
 }
 
 export async function getAuthSession(): Promise<AuthSession | null> {
+  // A durable marker takes precedence even if the session key could not be removed.
+  if (await SecureStore.getItemAsync(SESSION_INVALIDATED_KEY)) return null;
   const rawSession = await SecureStore.getItemAsync(AUTH_SESSION_KEY);
 
   if (!rawSession) {
@@ -59,18 +62,49 @@ export async function updateStoredUser(user: AuthUser) {
   });
 }
 
-export async function clearAuthSession() {
-  try {
-    await SecureStore.deleteItemAsync(AUTH_SESSION_KEY);
-  } catch {
-    // An invalid value prevents restoration if deletion is temporarily unavailable.
-    await SecureStore.setItemAsync(AUTH_SESSION_KEY, 'null');
-    try {
-      await SecureStore.deleteItemAsync(AUTH_SESSION_KEY);
-    } catch {
-      // The invalid value is already persisted.
-    }
+async function deleteStoredSessionIfPresent() {
+  const previous = await SecureStore.getItemAsync(AUTH_SESSION_KEY);
+  if (previous === null) return false;
+  await SecureStore.deleteItemAsync(AUTH_SESSION_KEY);
+  return (await SecureStore.getItemAsync(AUTH_SESSION_KEY)) === null;
+}
+
+// Only a successfully persisted new login may remove the invalidation marker.
+export async function allowAuthSessionRestore() {
+  if (!(await SecureStore.getItemAsync(SESSION_INVALIDATED_KEY))) return;
+  await SecureStore.deleteItemAsync(SESSION_INVALIDATED_KEY);
+  if (await SecureStore.getItemAsync(SESSION_INVALIDATED_KEY)) {
+    throw new Error('세션 저장소를 활성화할 수 없습니다.');
   }
+}
+
+export async function clearAuthSession() {
+  let invalidated = false;
+  try {
+    await SecureStore.setItemAsync(SESSION_INVALIDATED_KEY, '1');
+    invalidated = (await SecureStore.getItemAsync(SESSION_INVALIDATED_KEY)) === '1';
+  } catch {
+    // A failed write can still change the native in-memory preferences.
+  }
+  try {
+    if (await deleteStoredSessionIfPresent()) return;
+  } catch {
+    // A failed delete can leave the in-memory value absent.
+  }
+  try {
+    await SecureStore.setItemAsync(AUTH_SESSION_KEY, 'null');
+    if ((await SecureStore.getItemAsync(AUTH_SESSION_KEY)) === 'null') {
+      try {
+        await deleteStoredSessionIfPresent();
+      } catch {
+        // The committed null value already prevents restoration.
+      }
+      return;
+    }
+  } catch {
+    // Do not infer a successful write from a subsequent read.
+  }
+  if (!invalidated) throw new Error('세션 저장소를 정리할 수 없습니다.');
 }
 
 let deviceIdInFlight: Promise<string> | null = null;

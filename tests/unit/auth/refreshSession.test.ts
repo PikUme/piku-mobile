@@ -1,8 +1,13 @@
 import * as SecureStore from 'expo-secure-store';
+import { http, HttpResponse } from 'msw';
+
+import { apiClient } from '@/lib/api/client';
+import { env } from '@/lib/env';
+import { server } from '../../mocks/server';
 
 import * as mobileAuth from '@/lib/api/mobileAuth';
 import { refreshAuthSession } from '@/lib/auth/refreshSession';
-import { getAuthSession } from '@/lib/auth/sessionStorage';
+import { getAuthSession, persistAuthSession } from '@/lib/auth/sessionStorage';
 import { getAuthSessionRevision, getAuthTokenVersion, useAuthStore } from '@/store/authStore';
 import type { AuthSession } from '@/types/auth';
 
@@ -41,8 +46,11 @@ it('persists the rotated bundle with remaining lifetimes and restores it', async
   const stored = (await getAuthSession())!;
   expect(stored.refreshPending).toBeUndefined();
   expect(stored.tokens.refreshToken).toBe('refresh-2');
+  const finishedAt = Date.now();
   expect(stored.tokens.accessTokenExpiresAt).toBeGreaterThanOrEqual(now + 30_000);
+  expect(stored.tokens.accessTokenExpiresAt).toBeLessThanOrEqual(finishedAt + 30_000);
   expect(stored.tokens.refreshTokenExpiresAt).toBeGreaterThanOrEqual(now + 90_000);
+  expect(stored.tokens.refreshTokenExpiresAt).toBeLessThanOrEqual(finishedAt + 90_000);
   useAuthStore.setState({ isHydrated: false, isLoggedIn: false, user: null });
   await useAuthStore.getState().hydrateSession();
   expect(useAuthStore.getState().user?.id).toBe('u1');
@@ -96,7 +104,7 @@ it('clears only the current session on refresh rejection', async () => {
 it.each(['invalid', 'storage'])('clears a consumed token after %s failure', async (failure) => {
   jest.spyOn(mobileAuth, 'reissueMobileTokens').mockImplementation(async () => {
     if (failure === 'invalid') return { ...response(), tokens: { ...response().tokens, refreshToken: '' } };
-    jest.spyOn(SecureStore, 'setItemAsync').mockRejectedValueOnce(new Error('storage failed'));
+    jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('storage failed'));
     return response();
   });
   await expect(refresh((await getAuthSession())!)).rejects.toThrow();
@@ -150,4 +158,29 @@ it('restores a corrupted stored session as a guest', async () => {
   await useAuthStore.getState().hydrateSession();
   expect(useAuthStore.getState().isLoggedIn).toBe(false);
   expect(await getAuthSession()).toBeNull();
+});
+
+it.each([503, undefined])('restores an uncertain session with expired access without replay (%s)', async (status) => {
+  const call = jest.spyOn(mobileAuth, 'reissueMobileTokens')
+    .mockRejectedValue(Object.assign(new Error('uncertain response'), { status }));
+  const current = (await getAuthSession())!;
+  await expect(refresh(current)).rejects.toThrow('uncertain response');
+  const pending = (await getAuthSession())!;
+  await persistAuthSession({ ...pending, tokens: { ...pending.tokens, accessTokenExpiresAt: Date.now() - 1 } });
+  useAuthStore.setState({ isHydrated: false, isLoggedIn: false, user: null });
+  await useAuthStore.getState().hydrateSession();
+  expect(useAuthStore.getState().isLoggedIn).toBe(true);
+  expect(call).toHaveBeenCalledTimes(1);
+  server.use(http.get(env.apiBaseUrl + '/rotation-check', () => new HttpResponse(null, { status: 401 })));
+  await expect(apiClient.get('/rotation-check')).rejects.toMatchObject({ status: 401 });
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(useAuthStore.getState().isLoggedIn).toBe(false);
+});
+
+it('does not send a refresh when persisting the pending marker fails', async () => {
+  const current = (await getAuthSession())!;
+  const request = jest.spyOn(mobileAuth, 'reissueMobileTokens').mockResolvedValue(response());
+  jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('storage failed'));
+  await expect(refresh(current)).rejects.toThrow('storage failed');
+  expect(request).not.toHaveBeenCalled();
 });

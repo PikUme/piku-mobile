@@ -1,3 +1,4 @@
+import { loginTestUser } from '../../test-utils/authSession';
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -5,7 +6,6 @@ import * as ImagePicker from 'expo-image-picker';
 import { ComposeScreen } from '@/features/diary/screens/ComposeScreen';
 import { formatDateKey } from '@/features/home/lib/calendar';
 import * as diariesApi from '@/lib/api/diaries';
-import { useAuthStore } from '@/store/authStore';
 import { renderWithProviders } from '../../test-utils/renderWithProviders';
 import { routerMock, useLocalSearchParams } from '../../mocks/expo-router';
 
@@ -32,7 +32,7 @@ describe('ComposeScreen', () => {
     return screen;
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     SecureStore.__reset();
     routerMock.replace.mockClear();
     routerMock.push.mockClear();
@@ -45,17 +45,7 @@ describe('ComposeScreen', () => {
       canceled: true,
       assets: [],
     });
-    useAuthStore.setState({
-      ...useAuthStore.getState(),
-      isHydrated: true,
-      isLoggedIn: true,
-      user: {
-        id: 'user-1',
-        email: 'test@gmail.com',
-        nickname: 'test',
-        avatar: '',
-      },
-    });
+    await loginTestUser();
   });
 
   it('renders a selected past date and default privacy', async () => {

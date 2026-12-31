@@ -3,6 +3,13 @@
   "main": "expo-router/entry",
   "version": "0.1.0",
   "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": ["expo-secure-store"]
+      }
+    }
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
@@ -18,7 +25,8 @@
     "test:ci": "npm run lint && npx tsc --noEmit && npm run test:coverage -- --runInBand",
     "test:e2e:smoke": "./scripts/run-maestro-smoke.sh",
     "verify:feature": "./scripts/verify-feature.sh",
-    "commit:verified": "./scripts/commit-verified.sh"
+    "commit:verified": "./scripts/commit-verified.sh",
+    "postinstall": "node scripts/patch-secure-store-android.cjs"
   },
   "dependencies": {
     "@react-navigation/native": "^7.1.28",

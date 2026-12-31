@@ -1,3 +1,4 @@
+import * as SecureStore from 'expo-secure-store';
 import { apiClient } from '@/lib/api/client';
 import { mobileAuthClient } from '@/lib/api/mobileAuth';
 import {
@@ -18,8 +19,8 @@ jest.mock('@/lib/auth/sessionStorage', () => ({
 describe('auth api', () => {
   const sessionStorage = jest.requireActual('@/lib/auth/sessionStorage') as typeof import('@/lib/auth/sessionStorage');
 
-  beforeEach(async () => {
-    await sessionStorage.clearAuthSession();
+  beforeEach(() => {
+    (SecureStore as typeof SecureStore & { __reset: () => void }).__reset();
   });
 
   afterEach(() => {

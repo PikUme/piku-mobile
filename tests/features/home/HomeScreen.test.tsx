@@ -1,3 +1,4 @@
+import { loginTestUser } from '../../test-utils/authSession';
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 
@@ -9,7 +10,6 @@ import {
   startOfCalendarMonth,
 } from '@/features/home/lib/calendar';
 import { buildLocalMonthlyDiaryMock } from '@/lib/api/diaries';
-import { useAuthStore } from '@/store/authStore';
 import { renderWithProviders } from '../../test-utils/renderWithProviders';
 import { routerMock } from '../../mocks/expo-router';
 
@@ -42,20 +42,10 @@ const moveToMonth = async (
 };
 
 describe('HomeScreen', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     routerMock.push.mockClear();
     routerMock.replace.mockClear();
-    useAuthStore.setState({
-      ...useAuthStore.getState(),
-      isHydrated: true,
-      isLoggedIn: true,
-      user: {
-        id: USER_ID,
-        email: 'test@gmail.com',
-        nickname: 'test',
-        avatar: '',
-      },
-    });
+    await loginTestUser();
   });
 
   it('renders the logged-in home calendar layout', async () => {

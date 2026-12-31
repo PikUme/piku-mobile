@@ -20,8 +20,8 @@ import { BottomNavSurface } from '@/components/shell/BottomNavSurface';
 import { getBottomNavCharacterImage } from '@/components/shell/bottomNavCharacter';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { ListItemCard } from '@/components/ui/ListItemCard';
-import { logout as requestLogout } from '@/lib/api/auth';
-import { showConfirm } from '@/lib/ui/feedback';
+import { logoutCurrentSession } from '@/lib/auth/logout';
+import { showAlert, showConfirm } from '@/lib/ui/feedback';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing } from '@/theme';
 
@@ -49,7 +49,6 @@ export function AppBottomTabBar({
   const { width } = useWindowDimensions();
   const isLoggedIn = useAuthStore((store) => store.isLoggedIn);
   const user = useAuthStore((store) => store.user);
-  const localLogout = useAuthStore((store) => store.logout);
   const [isMoreSheetVisible, setIsMoreSheetVisible] = useState(false);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(() =>
     Keyboard.isVisible(),
@@ -86,13 +85,12 @@ export function AppBottomTabBar({
       '현재 세션을 종료하고 공개 홈으로 이동합니다.',
       () => {
         void (async () => {
-          const pending = localLogout();
+          const pending = logoutCurrentSession();
           router.replace('/');
           try {
-            const refreshToken = await pending;
-            await requestLogout(refreshToken);
+            await pending;
           } catch {
-            // 서버 로그아웃 실패와 무관하게 로컬 세션은 정리한다.
+            showAlert('로그아웃 오류', '기기에 저장된 세션을 정리하지 못했습니다. 다시 시도해 주세요.');
           }
         })();
       },

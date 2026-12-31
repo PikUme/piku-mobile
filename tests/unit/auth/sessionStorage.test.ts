@@ -1,7 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
 import {
-  clearAuthSession,
   getAccessToken,
   getAuthSession,
   getRefreshToken,
@@ -11,9 +10,8 @@ import {
 } from '@/lib/auth/sessionStorage';
 
 describe('sessionStorage', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     (SecureStore as typeof SecureStore & { __reset: () => void }).__reset();
-    await clearAuthSession();
   });
 
   it('persists and reads an auth session', async () => {

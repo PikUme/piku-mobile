@@ -46,7 +46,7 @@ liveTest('logs in, rotates twice and logs out through the mobile API', async () 
       previous = tokens.refreshToken;
     }
     stage = 'logout';
-    const captured = await useAuthStore.getState().logout();
+    const { refreshToken: captured } = await useAuthStore.getState().logout();
     await logout(captured);
     if (await getAuthSession()) throw new Error('Local session was not cleared.');
     // Confirm the server revoked the last token.

@@ -1,10 +1,10 @@
+import { loginTestUser } from '../../test-utils/authSession';
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 import { Alert, AlertButton } from 'react-native';
 
 import { DiaryStoryScreen } from '@/features/diary/screens/DiaryStoryScreen';
 import * as diariesApi from '@/lib/api/diaries';
-import { useAuthStore } from '@/store/authStore';
 import { routerMock, useLocalSearchParams } from '../../mocks/expo-router';
 import { renderWithProviders } from '../../test-utils/renderWithProviders';
 
@@ -13,22 +13,12 @@ const setDiaryParam = (id: string | string[]) => {
 };
 
 describe('DiaryStoryScreen', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     routerMock.push.mockClear();
     routerMock.replace.mockClear();
     routerMock.back.mockClear();
     routerMock.canGoBack.mockReturnValue(true);
-    useAuthStore.setState({
-      ...useAuthStore.getState(),
-      isHydrated: true,
-      isLoggedIn: true,
-      user: {
-        id: 'user-1',
-        email: 'test@gmail.com',
-        nickname: 'test',
-        avatar: '',
-      },
-    });
+    await loginTestUser();
   });
 
   it('renders story detail, opens the comment sheet, and routes to profile', async () => {

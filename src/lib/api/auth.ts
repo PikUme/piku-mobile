@@ -419,7 +419,7 @@ export async function logout(capturedRefreshToken?: string | null) {
     ? await getRefreshToken() : capturedRefreshToken;
 
   if (!refreshToken) {
-    return { message: '로그아웃 완료' };
+    throw new Error('서버 로그아웃에 필요한 세션을 확인할 수 없습니다.');
   }
 
   const deviceId = await getOrCreateDeviceId();

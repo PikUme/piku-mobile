@@ -1,4 +1,5 @@
 import { AxiosHeaders } from 'axios';
+import * as SecureStore from 'expo-secure-store';
 
 import { apiClient } from '@/lib/api/client';
 import * as mobileAuthApi from '@/lib/api/mobileAuth';
@@ -293,8 +294,20 @@ describe('apiClient interceptors', () => {
   );
 });
 
-it('derives bearer and its session identity from one storage snapshot', async () => {
+async function loginClientFixture() {
   jest.restoreAllMocks();
+  (SecureStore as typeof SecureStore & { __reset: () => void }).__reset();
+  await useAuthStore.getState().login({
+    user: { id: 'fixture-user', email: 'fixture@example.com', nickname: 'fixture' },
+    tokens: {
+      tokenType: 'Bearer', accessToken: 'fixture-access', refreshToken: 'fixture-refresh',
+      accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+    },
+  });
+}
+
+it('derives bearer and its session identity from one storage snapshot', async () => {
+  await loginClientFixture();
   jest.spyOn(sessionStorage, 'getAuthSession').mockResolvedValue({
     user: { id: 'u1' },
     tokens: {
@@ -308,8 +321,9 @@ it('derives bearer and its session identity from one storage snapshot', async ()
   const result = (await requestHandler({
     url: '/diary',
     headers: new AxiosHeaders(),
-  })) as { headers: AxiosHeaders };
+  })) as { headers: AxiosHeaders; _sessionUserId?: string };
   expect(result.headers.get('Authorization')).toBe('Bearer snapshot-token');
+  expect(result._sessionUserId).toBe('u1');
 });
 
 it('does not retry or overwrite tokens after the refresh belongs to an obsolete account', async () => {
@@ -483,12 +497,17 @@ it('reuses a rotated access token even when a legacy server keeps the refresh to
 });
 
 it('rejects a successful response belonging to a previous login', async () => {
+  await loginClientFixture();
   const responseHandler = (
     apiClient.interceptors.response as unknown as {
       handlers: { fulfilled: (value: unknown) => unknown }[];
     }
   ).handlers[0].fulfilled;
-  const config = await requestHandler({ url: '/diary', headers: new AxiosHeaders() });
+  const config = await requestHandler({ url: '/diary', headers: new AxiosHeaders() }) as {
+    headers: AxiosHeaders; _sessionUserId?: string;
+  };
+  expect(config.headers.get('Authorization')).toBe('Bearer fixture-access');
+  expect(config._sessionUserId).toBe('fixture-user');
   await useAuthStore.getState().logout();
   expect(() => responseHandler({ config, data: {} })).toThrow('회원 세션이 변경되었습니다.');
 });
@@ -567,4 +586,39 @@ it('does not attach an old account while a new login is being persisted', async 
     headers: AxiosHeaders;
   };
   expect(config.headers.get('Authorization')).toBe('Bearer new-access');
+});
+
+it.each(['before', 'during'])('ignores a late 401 from a request sent %s a failed refresh', async (timing) => {
+  const session = {
+    user: { id: 'race', email: 'race@example.com', nickname: 'race' },
+    tokens: {
+      tokenType: 'Bearer', accessToken: 'access', refreshToken: 'refresh',
+      accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+    },
+  };
+  await useAuthStore.getState().login(session);
+  const makeConfig = () => requestHandler({ url: '/diary', headers: new AxiosHeaders() });
+  const first = await makeConfig();
+  let late: unknown;
+  if (timing === 'before') late = await makeConfig();
+  let started!: () => void;
+  let fail!: (error: Error) => void;
+  const ready = new Promise<void>((resolve) => { started = resolve; });
+  const refresh = jest.spyOn(mobileAuthApi, 'reissueMobileTokens').mockImplementation(() =>
+    new Promise((_, reject) => { fail = reject; started(); }),
+  );
+  const unauthorized = (config: unknown) => ({ isAxiosError: true, config, response: { status: 401 } });
+  const firstResult = expect(responseErrorHandler(unauthorized(first))).rejects.toBeDefined();
+  await ready;
+  if (timing === 'during') late = await makeConfig();
+  fail(Object.assign(new Error('unavailable'), { status: 503 }));
+  await firstResult;
+  await expect(responseErrorHandler(unauthorized(late))).rejects.toMatchObject({ status: 401 });
+  expect(useAuthStore.getState().isLoggedIn).toBe(true);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  const fresh = await makeConfig();
+  await expect(responseErrorHandler(unauthorized(fresh))).rejects.toMatchObject({ status: 401 });
+  expect(useAuthStore.getState().isLoggedIn).toBe(false);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  refresh.mockRestore();
 });

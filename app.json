@@ -39,7 +39,8 @@
           "icon": "./assets/icon.png",
           "color": "#111827"
         }
-      ]
+      ],
+      "./plugins/withSingleUseRefresh"
     ],
     "experiments": {
       "typedRoutes": true

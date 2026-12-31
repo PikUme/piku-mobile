@@ -12,6 +12,7 @@ export interface ApiError extends Error {
   details?: unknown;
   resendAvailableAt?: unknown;
   retryAfterSeconds?: number;
+  authRetryBlocked?: boolean;
 }
 
 const getResponseData = (data: unknown) => {

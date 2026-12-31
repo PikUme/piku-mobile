@@ -41,21 +41,23 @@ const buildProfile = () => ({
 });
 
 describe('ProfileEditScreen', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     (SecureStore as typeof SecureStore & { __reset: () => void }).__reset();
     routerMock.push.mockClear();
     routerMock.replace.mockClear();
     routerMock.back.mockClear();
     routerMock.canGoBack.mockReturnValue(true);
-    useAuthStore.setState({
-      ...useAuthStore.getState(),
-      isHydrated: true,
-      isLoggedIn: true,
+    await useAuthStore.getState().login({
       user: {
         id: 'user-1',
         email: 'test@gmail.com',
         nickname: 'test',
         avatar: 'https://cdn.example.com/cat.png',
+      },
+      tokens: {
+        tokenType: 'Bearer', accessToken: 'test-access', refreshToken: 'test-refresh',
+        accessTokenExpiresAt: Date.now() + 60_000,
+        refreshTokenExpiresAt: Date.now() + 120_000,
       },
     });
     jest.spyOn(profileApi, 'getProfileInfo').mockResolvedValue(buildProfile());

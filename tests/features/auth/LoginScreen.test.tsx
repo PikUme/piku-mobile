@@ -143,10 +143,8 @@ describe('LoginScreen', () => {
   it('cancels auth persistence if navigation happens while the session is saving', async () => {
     await SecureStore.deleteItemAsync('pikume.auth.session');
     let finishPersist!: () => void;
-    const originalSetItem = SecureStore.setItemAsync.bind(SecureStore);
-    const persistSpy = jest
-      .spyOn(SecureStore, 'setItemAsync')
-      .mockImplementationOnce(async (key, value) => {
+    const originalSetItem = jest.mocked(SecureStore.setItemAsync).getMockImplementation()!;
+    jest.mocked(SecureStore.setItemAsync).mockImplementationOnce(async (key, value) => {
         await new Promise<void>((resolve) => {
           finishPersist = resolve;
         });
@@ -158,7 +156,8 @@ describe('LoginScreen', () => {
     fireEvent.press(screen.getByTestId('login-submit-button'));
 
     await waitFor(() => expect(finishPersist).toBeDefined());
-    const clearSpy = jest.spyOn(SecureStore, 'deleteItemAsync');
+    const clearSpy = jest.mocked(SecureStore.deleteItemAsync);
+    clearSpy.mockClear();
     fireEvent.press(screen.getByTestId('login-password-reset-link'));
     finishPersist();
 
@@ -167,8 +166,6 @@ describe('LoginScreen', () => {
     expect(useAuthStore.getState().isLoggedIn).toBe(false);
     expect(routerMock.replace).not.toHaveBeenCalled();
     expect(await SecureStore.getItemAsync('pikume.auth.session')).toBeNull();
-    clearSpy.mockRestore();
-    persistSpy.mockRestore();
   });
 
   it('does not issue duplicate login requests for repeated submits', async () => {

@@ -1,3 +1,4 @@
+import { loginTestUser } from '../../test-utils/authSession';
 import React from 'react';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { QueryClient } from '@tanstack/react-query';
@@ -55,20 +56,10 @@ function createDeferred<T>() {
 }
 
 describe('FeedScreen', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     routerMock.push.mockClear();
     routerMock.replace.mockClear();
-    useAuthStore.setState({
-      ...useAuthStore.getState(),
-      isHydrated: true,
-      isLoggedIn: true,
-      user: {
-        id: 'user-1',
-        email: 'test@gmail.com',
-        nickname: 'test',
-        avatar: '',
-      },
-    });
+    await loginTestUser();
   });
 
   it('renders feed cards and opens story detail on card press', async () => {
