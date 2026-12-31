@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api/client';
-import { getOrCreateDeviceId, getRefreshToken } from '@/lib/auth/sessionStorage';
+import { getAuthSession, getOrCreateDeviceId, getStoredDeviceId } from '@/lib/auth/sessionStorage';
 import {
   mapMobileTokens,
   reissueMobileTokens,
@@ -141,6 +141,7 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
     return {
       user: normalizeAuthUser(user),
       tokens: mapMobileTokens(tokens),
+      deviceId,
     };
   } catch (error) {
     if (isRecoverableLocalNetworkError(error)) {
@@ -414,18 +415,18 @@ export async function resetPassword(payload: PasswordResetPayload) {
   }
 }
 
-export async function logout(capturedRefreshToken?: string | null) {
-  const refreshToken = capturedRefreshToken === undefined
-    ? await getRefreshToken() : capturedRefreshToken;
+export async function logout(capturedRefreshToken?: string | null, capturedDeviceId?: string) {
+  const session = capturedRefreshToken === undefined ? await getAuthSession() : null;
+  const refreshToken = capturedRefreshToken === undefined ? session?.tokens.refreshToken : capturedRefreshToken;
 
   if (!refreshToken) {
     throw new Error('서버 로그아웃에 필요한 세션을 확인할 수 없습니다.');
   }
 
-  const deviceId = await getOrCreateDeviceId();
+  const deviceId = capturedDeviceId ?? session?.deviceId ?? await getStoredDeviceId();
   const response = await apiClient.post('/mobile/auth/logout', {
     refreshToken,
-  }, { headers: { 'Device-Id': deviceId } });
+  }, { headers: deviceId ? { 'Device-Id': deviceId } : {} });
 
   return response.data;
 }

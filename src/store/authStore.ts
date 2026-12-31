@@ -13,6 +13,7 @@ import { useNotificationStore } from "@/store/notificationStore";
 
 interface LogoutResult {
   refreshToken: string | null;
+  deviceId?: string;
   retryCleanup?: () => Promise<boolean>;
 }
 
@@ -161,9 +162,12 @@ export const useAuthStore = create<AuthState>((set) => ({
     let storageFailed = false;
     const clearSession = queueSessionWrite(async () => {
       let token: string | null = null;
+      let deviceId: string | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          token = (await getAuthSession())?.tokens.refreshToken ?? null;
+          const session = await getAuthSession();
+          token = session?.tokens.refreshToken ?? null;
+          deviceId = session?.deviceId;
           break;
         } catch {
           // Retry a transient read failure before clearing the session.
@@ -174,15 +178,15 @@ export const useAuthStore = create<AuthState>((set) => ({
       } catch {
         storageFailed = true;
       }
-      return token;
+      return { refreshToken: token, ...(deviceId ? { deviceId } : {}) };
     });
     const cancelQueries = queryClient.cancelQueries();
     queryClient.clear();
     useNotificationStore.setState({ unreadCount: 0 });
-    const [token] = await Promise.all([clearSession, cancelQueries]);
-    if (!storageFailed) return { refreshToken: token };
+    const [credentials] = await Promise.all([clearSession, cancelQueries]);
+    if (!storageFailed) return credentials;
     return {
-      refreshToken: token,
+      ...credentials,
       retryCleanup: () => queueSessionWrite(async () => {
         if (revision !== sessionRevision) return true;
         try {

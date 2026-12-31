@@ -47,7 +47,9 @@ export function refreshAuthSession(
     if (getAuthSessionRevision() !== revision) throw sessionChanged();
     let response;
     try {
-      response = await reissueMobileTokens(token);
+      response = latest.deviceId
+        ? await reissueMobileTokens(token, latest.deviceId)
+        : await reissueMobileTokens(token);
     } catch (error) {
       const status = normalizeApiError(error).status;
       if (status === 401) {

@@ -29,6 +29,7 @@ export async function getAuthSession(): Promise<AuthSession | null> {
         !tokens || typeof tokens.tokenType !== 'string' || !tokens.tokenType ||
         typeof tokens.accessToken !== 'string' || !tokens.accessToken ||
         typeof tokens.refreshToken !== 'string' || !tokens.refreshToken ||
+        (session.deviceId !== undefined && (typeof session.deviceId !== 'string' || !session.deviceId)) ||
         !Number.isFinite(tokens.accessTokenExpiresAt) ||
         !Number.isFinite(tokens.refreshTokenExpiresAt)) {
       throw new Error('Invalid stored session');
@@ -129,4 +130,17 @@ export function getOrCreateDeviceId(): Promise<string> {
     }).catch(() => {});
   }
   return deviceIdInFlight;
+}
+
+// Legacy sessions may only have the separate device key. Never create a new ID
+// for an existing token when this key is unavailable.
+export async function getStoredDeviceId(): Promise<string | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return (await SecureStore.getItemAsync(DEVICE_ID_KEY)) || null;
+    } catch {
+      // Retry a transient read failure.
+    }
+  }
+  return null;
 }

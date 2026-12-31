@@ -1,6 +1,7 @@
 // Optional local integration test. Supply a disposable fixture through
 // PIKUME_LIVE_AUTH_FIXTURE and an explicit loopback API URL.
 import { readFileSync } from 'node:fs';
+import * as SecureStore from 'expo-secure-store';
 import { server } from '../../mocks/server';
 
 import { login, logout } from '@/lib/api/auth';
@@ -34,6 +35,8 @@ liveTest('logs in, rotates twice and logs out through the mobile API', async () 
   try {
     const initial = await login(fixture);
     await useAuthStore.getState().login(initial);
+    if (!initial.deviceId) throw new Error('Missing login device ID.');
+    await SecureStore.deleteItemAsync('pikume.device.id');
     let previous = initial.tokens.refreshToken;
     for (let i = 0; i < 2; i++) {
       const current = await getAuthSession();
@@ -46,12 +49,13 @@ liveTest('logs in, rotates twice and logs out through the mobile API', async () 
       previous = tokens.refreshToken;
     }
     stage = 'logout';
-    const { refreshToken: captured } = await useAuthStore.getState().logout();
-    await logout(captured);
+    const { refreshToken: captured, deviceId } = await useAuthStore.getState().logout();
+    if (deviceId !== initial.deviceId) throw new Error('Session device ID changed.');
+    await logout(captured, deviceId);
     if (await getAuthSession()) throw new Error('Local session was not cleared.');
     // Confirm the server revoked the last token.
     try {
-      await reissueMobileTokens(previous);
+      await reissueMobileTokens(previous, deviceId);
       throw new Error('Server accepted a logged-out token.');
     } catch (error) {
       const status = (error as { response?: { status?: number } }).response?.status;

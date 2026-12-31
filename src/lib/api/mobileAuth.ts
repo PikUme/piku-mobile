@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-import { getOrCreateDeviceId } from '@/lib/auth/sessionStorage';
+import { getStoredDeviceId } from '@/lib/auth/sessionStorage';
 import { env } from '@/lib/env';
 import type { AuthTokens } from '@/types/auth';
 
@@ -51,12 +51,12 @@ export function mapMobileTokens(tokens: unknown, now = Date.now()): AuthTokens {
   };
 }
 
-export async function reissueMobileTokens(refreshToken: string): Promise<MobileReissueResponse> {
-  const deviceId = await getOrCreateDeviceId();
+export async function reissueMobileTokens(refreshToken: string, sessionDeviceId?: string): Promise<MobileReissueResponse> {
+  const deviceId = sessionDeviceId ?? await getStoredDeviceId();
   const response = await mobileAuthClient.post<MobileReissueResponse>(
     '/mobile/auth/reissue',
     { refreshToken },
-    { headers: { 'Device-Id': deviceId } },
+    { headers: deviceId ? { 'Device-Id': deviceId } : {} },
   );
   return response.data;
 }

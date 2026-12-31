@@ -176,14 +176,8 @@ function ComposeScreenContent() {
   const selectedPrivacyOption = PRIVACY_OPTIONS.find((option) => option.value === privacy);
 
   useEffect(() => {
-    if (isInvalidDate || isFutureDate) {
-      router.replace('/');
-      return;
-    }
-
-    if (!isLoggedIn || !user) {
-      router.replace('/login');
-    }
+    if (!isLoggedIn || !user) return;
+    if (isInvalidDate || isFutureDate) router.replace('/');
   }, [isFutureDate, isInvalidDate, isLoggedIn, router, user]);
 
   useEffect(() => {

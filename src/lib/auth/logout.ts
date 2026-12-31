@@ -17,9 +17,9 @@ function offerCleanupRetry(retryCleanup: () => Promise<boolean>) {
 }
 
 export async function logoutCurrentSession() {
-  const { refreshToken, retryCleanup } = await useAuthStore.getState().logout();
+  const { refreshToken, deviceId, retryCleanup } = await useAuthStore.getState().logout();
   try {
-    await requestLogout(refreshToken);
+    await requestLogout(refreshToken, deviceId);
   } catch {
     // Server revocation is attempted even when local storage is unavailable.
   }

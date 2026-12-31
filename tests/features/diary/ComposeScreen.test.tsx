@@ -1,11 +1,12 @@
 import { loginTestUser } from '../../test-utils/authSession';
 import React from 'react';
-import { fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 import { ComposeScreen } from '@/features/diary/screens/ComposeScreen';
 import { formatDateKey } from '@/features/home/lib/calendar';
 import * as diariesApi from '@/lib/api/diaries';
+import { useAuthStore } from '@/store/authStore';
 import { renderWithProviders } from '../../test-utils/renderWithProviders';
 import { routerMock, useLocalSearchParams } from '../../mocks/expo-router';
 
@@ -60,6 +61,14 @@ describe('ComposeScreen', () => {
 
     expect(screen.getByText('전체 공개')).toBeTruthy();
     expect(routerMock.replace).not.toHaveBeenCalledWith('/login');
+  });
+
+  it('leaves logout navigation to the root while the compose tab is mounted', async () => {
+    await renderComposeScreen();
+    routerMock.replace.mockClear();
+    await act(async () => { await useAuthStore.getState().logout(); });
+    expect(routerMock.replace).not.toHaveBeenCalledWith('/login');
+    expect(routerMock.replace).not.toHaveBeenCalledWith('/');
   });
 
   it('redirects home when a future date is requested', () => {

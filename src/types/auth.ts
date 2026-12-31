@@ -19,6 +19,7 @@ export interface AuthSession {
   tokens: AuthTokens;
   user: AuthUser;
   refreshPending?: boolean;
+  deviceId?: string;
 }
 
 export interface LoginPayload {

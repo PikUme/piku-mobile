@@ -85,6 +85,7 @@ describe('auth api', () => {
       },
     });
 
+    await SecureStore.setItemAsync('pikume.device.id', 'device-1');
     const result = await reissue('refresh-token');
 
     expect(mobileAuthClient.post).toHaveBeenCalledWith('/mobile/auth/reissue', {
@@ -95,6 +96,7 @@ describe('auth api', () => {
 
   it('posts refresh token to the mobile logout endpoint when a session exists', async () => {
     await sessionStorage.persistAuthSession({
+      deviceId: 'device-1',
       user: {
         id: 'user-1',
         email: 'test@gmail.com',
