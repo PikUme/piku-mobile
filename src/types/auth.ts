@@ -46,6 +46,7 @@ export interface SignupPayload {
   password: string;
   nickname: string;
   character: string;
+  agreements: Agreements;
   emailVerificationToken?: string;
 }
 

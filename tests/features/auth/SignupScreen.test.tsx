@@ -16,6 +16,8 @@ jest.mock('@react-navigation/native', () => {
   const ReactModule = require('react');
   return {
     ...actual,
+    useNavigation: () => ({ dispatch: jest.fn() }),
+    usePreventRemove: jest.fn(),
     useFocusEffect: (callback: () => void | (() => void)) =>
       ReactModule.useEffect(() => {
         const cleanup = callback();
@@ -146,6 +148,7 @@ describe('SignupScreen', () => {
   });
 
   it('clears a nickname reservation when the server expiry time passes', async () => {
+    const intervals = jest.spyOn(global, 'setInterval');
     server.use(
       http.post(`${API_BASE_URL}/auth/verify-code`, async () =>
         HttpResponse.json({
@@ -169,10 +172,11 @@ describe('SignupScreen', () => {
     fireEvent.press(screen.getByTestId('signup-nickname-reserve-button'));
     await waitFor(() => expect(screen.getByTestId('signup-nickname-reservation-status')).toBeTruthy());
 
-    await waitFor(
-      () => expect(screen.queryByTestId('signup-nickname-reservation-status')).toBeNull(),
-      { timeout: 4_000, interval: 100 },
-    );
+    const tick = intervals.mock.calls.filter(([, delay]) => delay === 1000).at(-1)?.[0];
+    expect(tick).toBeDefined();
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2_000);
+    act(() => (tick as () => void)());
+    expect(screen.queryByTestId('signup-nickname-reservation-status')).toBeNull();
     expect(screen.getByText('닉네임 예약 시간이 끝났습니다. 다시 중복확인할 수 있습니다.')).toBeTruthy();
     expect(screen.getByTestId('signup-nickname-reserve-button').props.accessibilityState.disabled).toBe(false);
   });
@@ -451,6 +455,7 @@ describe('SignupScreen', () => {
       password: 'password123!',
       nickname: 'newbie',
       fixedCharacterId: 1,
+      agreements: { terms: true, privacy: true },
       emailVerificationToken: 'one-time-signup-proof',
     });
     expect(await sessionStorage.getAuthSession()).toBeNull();
@@ -703,6 +708,119 @@ describe('SignupScreen', () => {
       email: 'b@example.com',
       emailVerificationToken: 'proof-B',
     });
+  });
+
+  it('keeps each agreement in sync through select all, policy viewing and back', async () => {
+    const screen = renderScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-email-input')).toBeTruthy());
+    await completeStep1Verification(screen);
+    await waitFor(() => expect(screen.getByText('이메일 인증이 완료되었습니다.')).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId('signup-password-input'), 'password123!');
+    fireEvent.changeText(screen.getByTestId('signup-password-confirm-input'), 'password123!');
+    fireEvent.changeText(screen.getByTestId('signup-nickname-input'), 'newbie');
+    fireEvent.press(screen.getByTestId('signup-agreement-terms'));
+    expect(screen.getByTestId('signup-next-button').props.accessibilityState.disabled).toBe(true);
+    fireEvent.press(screen.getByTestId('signup-agreement-all'));
+    fireEvent.press(screen.getByTestId('signup-agreement-privacy'));
+    expect(screen.getByTestId('signup-agreement-all').props.accessibilityState.checked).toBe(false);
+    expect(screen.getByTestId('signup-next-button').props.accessibilityState.disabled).toBe(true);
+    fireEvent.press(screen.getByTestId('signup-agreement-privacy-view'));
+    expect(screen.getByTestId('signup-policy-modal-content')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('signup-policy-agree-button'));
+    fireEvent.press(screen.getByTestId('signup-next-button'));
+    await waitFor(() => expect(screen.getByTestId('signup-character-option-1')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('auth-back-button'));
+    expect(screen.getByTestId('signup-agreement-terms').props.accessibilityState.checked).toBe(true);
+    expect(screen.getByTestId('signup-agreement-privacy').props.accessibilityState.checked).toBe(true);
+  });
+
+  it('shows each agreement error and preserves proof and reservation for corrected submission', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(`${API_BASE_URL}/auth/verify-code`, async () => HttpResponse.json({
+        message: 'verified', emailVerificationToken: 'agreement-proof',
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      })),
+      http.post(`${API_BASE_URL}/auth/signup`, async ({ request }) => {
+        bodies.push(await request.json());
+        if (bodies.length === 1) return HttpResponse.json({
+          status: 400, detail: '동의를 확인해주세요.',
+          fieldErrors: { 'agreements.terms': '이용약관 오류', 'agreements.privacy': '개인정보 오류' },
+        }, { status: 400 });
+        return HttpResponse.json({ message: 'created' }, { status: 201 });
+      }),
+    );
+    const screen = renderScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-email-input')).toBeTruthy());
+    await completeStep1Verification(screen);
+    await waitFor(() => expect(screen.getByText('이메일 인증이 완료되었습니다.')).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId('signup-password-input'), 'password123!');
+    fireEvent.changeText(screen.getByTestId('signup-password-confirm-input'), 'password123!');
+    fireEvent.changeText(screen.getByTestId('signup-nickname-input'), 'newbie');
+    fireEvent.press(screen.getByTestId('signup-nickname-reserve-button'));
+    await waitFor(() => expect(screen.getByTestId('signup-nickname-reservation-status')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('signup-agreement-all'));
+    fireEvent.press(screen.getByTestId('signup-next-button'));
+    await waitFor(() => expect(screen.getByTestId('signup-character-option-1')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('signup-character-option-1'));
+    fireEvent.press(screen.getByTestId('signup-submit-button'));
+    await waitFor(() => expect(screen.getByTestId('signup-agreement-terms-error')).toBeTruthy());
+    expect(screen.getByTestId('signup-agreement-privacy-error').props.children).toBe('개인정보 오류');
+    expect(screen.getByTestId('signup-nickname-reservation-status')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('signup-agreement-terms'));
+    fireEvent.press(screen.getByTestId('signup-agreement-terms'));
+    fireEvent.press(screen.getByTestId('signup-agreement-privacy'));
+    fireEvent.press(screen.getByTestId('signup-agreement-privacy'));
+    fireEvent.press(screen.getByTestId('signup-next-button'));
+    await waitFor(() => expect(screen.getByTestId('signup-submit-button')).toBeTruthy());
+    fireEvent.press(screen.getByTestId('signup-submit-button'));
+    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/login'));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ agreements: { terms: true, privacy: true }, emailVerificationToken: 'agreement-proof' });
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
+  it('locks agreement controls and route exit after returning during submission', async () => {
+    const pending = createDeferred<unknown>();
+    const signupSpy = jest.spyOn(authApi, 'signup').mockReturnValue(pending.promise);
+    const screen = renderScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-email-input')).toBeTruthy());
+    await completeSignupToCharacterStep(screen, 'new-user@example.com');
+    fireEvent.press(screen.getByTestId('signup-submit-button'));
+    fireEvent.press(screen.getByTestId('auth-back-button'));
+    expect(screen.getByTestId('signup-agreement-all').props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByTestId('signup-agreement-terms').props.accessibilityState.disabled).toBe(true);
+    fireEvent.press(screen.getByTestId('signup-agreement-all'));
+    fireEvent.press(screen.getByTestId('signup-agreement-terms'));
+    fireEvent.press(screen.getByTestId('signup-agreement-privacy-view'));
+    expect(screen.queryByTestId('signup-policy-agree-button')).toBeNull();
+    fireEvent.press(screen.getByTestId('signup-policy-close-button'));
+    fireEvent.press(screen.getByTestId('auth-back-button'));
+    expect(screen.getByTestId('signup-agreement-terms').props.accessibilityState.checked).toBe(true);
+    expect(screen.getByTestId('signup-agreement-privacy').props.accessibilityState.checked).toBe(true);
+    expect(screen.getByTestId('signup-next-button').props.accessibilityState.disabled).toBe(true);
+    await act(async () => { pending.resolve({ message: 'created' }); await pending.promise; });
+    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/login'));
+    expect(signupSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends only one request for repeated taps and reports a lost response without retrying', async () => {
+    const pending = createDeferred<unknown>();
+    const signupSpy = jest.spyOn(authApi, 'signup').mockReturnValue(pending.promise);
+    const screen = renderScreen();
+    await waitFor(() => expect(screen.getByTestId('signup-email-input')).toBeTruthy());
+    await completeSignupToCharacterStep(screen, 'new-user@example.com');
+    const submit = screen.getByTestId('signup-submit-button');
+    fireEvent.press(submit);
+    fireEvent.press(submit);
+    expect(signupSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pending.reject(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }));
+      await pending.promise.catch(() => {});
+    });
+    await waitFor(() => expect(screen.getByText('가입 요청 결과를 확인할 수 없습니다. 로그인 여부를 확인한 뒤 다시 시도해주세요.')).toBeTruthy());
+    expect(signupSpy).toHaveBeenCalledTimes(1);
+    expect(routerMock.replace).not.toHaveBeenCalled();
   });
 
   it('keeps a valid verification proof after an ambiguous signup service failure for a manual retry', async () => {

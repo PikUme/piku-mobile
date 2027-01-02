@@ -199,8 +199,15 @@ export const handlers = [
       expiresAt: new Date(Date.now() + 3 * 60_000).toISOString(),
     });
   }),
-  http.post(`${API_BASE_URL}/auth/signup`, async () => {
-    return HttpResponse.text('회원가입 성공', { status: 201 });
+  http.post(`${API_BASE_URL}/auth/signup`, async ({ request }) => {
+    const body = await request.json() as { agreements?: { terms?: boolean; privacy?: boolean } };
+    const fieldErrors: Record<string, string> = {};
+    if (body.agreements?.terms !== true) fieldErrors['agreements.terms'] = '이용약관에 동의해주세요.';
+    if (body.agreements?.privacy !== true) fieldErrors['agreements.privacy'] = '개인정보 처리방침에 동의해주세요.';
+    if (Object.keys(fieldErrors).length) {
+      return HttpResponse.json({ status: 400, detail: '동의를 확인해주세요.', fieldErrors }, { status: 400 });
+    }
+    return HttpResponse.json({ message: '회원가입 성공' }, { status: 201 });
   }),
   http.post(`${API_BASE_URL}/auth/password-reset`, async () => {
     return HttpResponse.text('비밀번호가 재설정되었습니다.', { status: 200 });

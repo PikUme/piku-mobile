@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, usePreventRemove } from '@react-navigation/native';
 import {
+  BackHandler,
   Image,
   Pressable,
   StyleSheet,
@@ -118,41 +119,50 @@ const CHARACTER_EMOJI: Record<string, string> = {
 
 function AgreementRow({
   checked,
+  disabled,
   label,
   onToggle,
   onView,
+  error,
   testID,
 }: {
   checked: boolean;
+  disabled: boolean;
   label: string;
   onToggle: () => void;
   onView: () => void;
+  error?: string;
   testID: string;
 }) {
   return (
-    <View style={styles.agreementRow}>
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked }}
-        onPress={onToggle}
-        style={styles.agreementToggle}
-        testID={testID}>
-        <Ionicons
-          color={checked ? colors.primary : colors.border}
-          name={checked ? 'checkmark-circle' : 'ellipse-outline'}
-          size={22}
-        />
-        <Text style={styles.agreementLabel}>{label}</Text>
-      </Pressable>
-      <Pressable onPress={onView} testID={`${testID}-view`}>
-        <Text style={styles.agreementViewLabel}>보기</Text>
-      </Pressable>
+    <View>
+      <View style={styles.agreementRow}>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked, disabled }}
+          disabled={disabled}
+          onPress={onToggle}
+          style={styles.agreementToggle}
+          testID={testID}>
+          <Ionicons
+            color={checked ? colors.primary : colors.border}
+            name={checked ? 'checkmark-circle' : 'ellipse-outline'}
+            size={22}
+          />
+          <Text style={styles.agreementLabel}>{label}</Text>
+        </Pressable>
+        <Pressable onPress={onView} testID={`${testID}-view`}>
+          <Text style={styles.agreementViewLabel}>보기</Text>
+        </Pressable>
+      </View>
+      {error ? <Text style={styles.agreementError} testID={`${testID}-error`}>{error}</Text> : null}
     </View>
   );
 }
 
 export function SignupScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
   const [step, setStep] = useState<1 | 2>(1);
   const [values, setValues] = useState<SignupValues>(INITIAL_VALUES);
   const emailRef = useRef(INITIAL_VALUES.email);
@@ -162,6 +172,7 @@ export function SignupScreen() {
   const activeReservationAttemptRef = useRef<number | null>(null);
   const signupAttemptRef = useRef(0);
   const activeSignupAttemptRef = useRef<number | null>(null);
+  const signupCompletedRef = useRef(false);
   const sendAttemptRef = useRef(0);
   const activeSendAttemptRef = useRef<number | null>(null);
   const [errors, setErrors] = useState(INITIAL_ERRORS);
@@ -185,6 +196,7 @@ export function SignupScreen() {
     useState<NicknameReservation | null>(null);
   const [isReservingNickname, setIsReservingNickname] = useState(false);
   const [agreements, setAgreements] = useState<Agreements>(INITIAL_AGREEMENTS);
+  const [agreementErrors, setAgreementErrors] = useState<Partial<Record<keyof Agreements, string>>>({});
   const [modalType, setModalType] = useState<ModalType>(null);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [isPasswordConfirmVisible, setIsPasswordConfirmVisible] = useState(false);
@@ -225,6 +237,28 @@ export function SignupScreen() {
   useFocusEffect(
     useCallback(() => () => resetVerification(), [resetVerification]),
   );
+
+  usePreventRemove(step === 2 || isLoading, ({ data }) => {
+    if (signupCompletedRef.current) {
+      navigation.dispatch(data.action);
+    } else if (step === 2) {
+      setStep(1);
+      setMessage('');
+    }
+  });
+
+  useEffect(() => {
+    if (step !== 2 && !isLoading) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (step === 2) {
+        setStep(1);
+        setMessage('');
+        return true;
+      }
+      return activeSignupAttemptRef.current !== null;
+    });
+    return () => subscription.remove();
+  }, [step, isLoading]);
 
   useEffect(() => {
     if (emailVerificationProof && isLoading) return;
@@ -318,7 +352,9 @@ export function SignupScreen() {
     !isEmailDomainsLoading &&
     !errors.email &&
     !errors.password &&
-    !errors.passwordConfirm;
+    !errors.passwordConfirm &&
+    !agreementErrors.terms &&
+    !agreementErrors.privacy;
 
   const policyTitle = modalType === 'terms' ? '이용약관' : '개인정보 처리방침';
   const policyContent = modalType === 'terms' ? termsOfService : privacyPolicy;
@@ -399,10 +435,14 @@ export function SignupScreen() {
   };
 
   const toggleAgreement = (field: keyof Agreements) => {
+    if (activeSignupAttemptRef.current !== null) return;
+    setAgreementErrors((prev) => ({ ...prev, [field]: undefined }));
     setAgreements((prev) => ({ ...prev, [field]: !prev[field] }));
   };
 
   const toggleAllAgreements = () => {
+    if (activeSignupAttemptRef.current !== null) return;
+    setAgreementErrors({});
     const next = !(agreements.terms && agreements.privacy);
     setAgreements({
       terms: next,
@@ -705,6 +745,12 @@ export function SignupScreen() {
   };
 
   const handleSubmit = async () => {
+    if (activeSignupAttemptRef.current !== null) return;
+    if (!agreements.terms || !agreements.privacy || agreementErrors.terms || agreementErrors.privacy) {
+      setStep(1);
+      setMessage('이용약관과 개인정보 처리방침에 동의해주세요.');
+      return;
+    }
     if (isSendingVerification || isVerifyingCode) {
       setMessage('이메일 인증 요청이 끝난 뒤 가입을 완료해주세요.');
       return;
@@ -755,14 +801,22 @@ export function SignupScreen() {
         password: values.password,
         nickname: values.nickname,
         character: values.character,
+        agreements: { ...agreements },
         ...(proof ? { emailVerificationToken: proof.token } : {}),
       });
 
       if (!isCurrentSignupAttempt()) return;
+      signupCompletedRef.current = true;
       router.replace('/login');
     } catch (error) {
       if (!isCurrentSignupAttempt()) return;
       const normalizedError = normalizeApiError(error);
+      const termsError = normalizedError.fieldErrors?.['agreements.terms'];
+      const privacyError = normalizedError.fieldErrors?.['agreements.privacy'];
+      if (normalizedError.status === 400 && (termsError || privacyError)) {
+        setAgreementErrors({ terms: termsError, privacy: privacyError });
+        setStep(1);
+      }
       if (
         SIGNUP_PROOF_INVALID_CODES.has(normalizedError.serverCode ?? '') ||
         Boolean(normalizedError.fieldErrors?.emailVerificationToken)
@@ -785,7 +839,9 @@ export function SignupScreen() {
           normalizedError.fieldErrors?.nickname ??
           (nicknameConflict ? normalizedError.message : prev.nickname),
       }));
-      setMessage(normalizedError.message || '회원가입에 실패했습니다.');
+      setMessage(normalizedError.status === undefined
+        ? '가입 요청 결과를 확인할 수 없습니다. 로그인 여부를 확인한 뒤 다시 시도해주세요.'
+        : normalizedError.message || '회원가입에 실패했습니다.');
     } finally {
       if (isCurrentSignupAttempt()) {
         setIsLoading(false);
@@ -812,7 +868,7 @@ export function SignupScreen() {
             ) : null}
             {step === 1 ? (
               <AppButton
-                disabled={!canProceedToStep2 || isSendingVerification || isVerifyingCode}
+                disabled={!canProceedToStep2 || isLoading || isSendingVerification || isVerifyingCode}
                 label="다음"
                 onPress={handleNextStep}
                 testID="signup-next-button"
@@ -825,6 +881,7 @@ export function SignupScreen() {
                   isSendingVerification ||
                   isVerifyingCode ||
                   !values.character ||
+                  !isAgreed ||
                   !isEmailVerified
                 }
                 label={isLoading ? '가입 중...' : '회원 가입'}
@@ -840,6 +897,7 @@ export function SignupScreen() {
             setStep(1);
             return;
           }
+          if (activeSignupAttemptRef.current !== null) return;
 
           resetVerification();
           if (router.canGoBack()) {
@@ -1011,7 +1069,8 @@ export function SignupScreen() {
             <View style={styles.agreementSection}>
               <Pressable
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: isAgreed }}
+                accessibilityState={{ checked: isAgreed, disabled: isLoading }}
+                disabled={isLoading}
                 onPress={toggleAllAgreements}
                 style={styles.agreementToggle}
                 testID="signup-agreement-all">
@@ -1023,6 +1082,8 @@ export function SignupScreen() {
                 <Text style={styles.agreementLabel}>모두 동의</Text>
               </Pressable>
               <AgreementRow
+                error={agreementErrors.terms}
+                disabled={isLoading}
                 checked={agreements.terms}
                 label="이용약관 동의"
                 onToggle={() => toggleAgreement('terms')}
@@ -1030,6 +1091,8 @@ export function SignupScreen() {
                 testID="signup-agreement-terms"
               />
               <AgreementRow
+                error={agreementErrors.privacy}
+                disabled={isLoading}
                 checked={agreements.privacy}
                 label="개인정보 처리방침 동의"
                 onToggle={() => toggleAgreement('privacy')}
@@ -1079,8 +1142,10 @@ export function SignupScreen() {
 
       <PolicyModal
         content={policyContent}
-        onAgree={() => {
+        onAgree={isLoading ? undefined : () => {
+          if (activeSignupAttemptRef.current !== null) return;
           if (modalType) {
+            setAgreementErrors((prev) => ({ ...prev, [modalType]: undefined }));
             setAgreements((prev) => ({ ...prev, [modalType]: true }));
           }
           setModalType(null);
@@ -1151,6 +1216,10 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.success,
     marginTop: -spacing.sm,
+  },
+  agreementError: {
+    ...typography.caption,
+    color: colors.danger,
   },
   agreementRow: {
     flexDirection: 'row',

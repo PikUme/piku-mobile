@@ -187,6 +187,9 @@ async function localSignup(payload: SignupPayload) {
   await Promise.resolve();
 
   const normalizedEmail = normalizeEmail(payload.email);
+  if (payload.agreements?.terms !== true || payload.agreements?.privacy !== true) {
+    throw new Error('이용약관과 개인정보 처리방침에 동의해주세요.');
+  }
   if (!localVerifiedEmails.has(normalizedEmail)) {
     throw new Error('이메일 인증을 완료해주세요.');
   }
@@ -330,24 +333,17 @@ export async function signup(payload: SignupPayload) {
     return localSignup(payload);
   }
 
-  try {
-    const response = await apiClient.post('/auth/signup', {
-      email: normalizeEmail(payload.email),
-      password: payload.password,
-      nickname: payload.nickname.trim(),
-      fixedCharacterId: Number(payload.character),
-      ...(payload.emailVerificationToken
-        ? { emailVerificationToken: payload.emailVerificationToken }
-        : {}),
-    });
-    return response.data;
-  } catch (error) {
-    if (isRecoverableLocalNetworkError(error)) {
-      return localSignup(payload);
-    }
-
-    throw error;
-  }
+  const response = await apiClient.post('/auth/signup', {
+    email: normalizeEmail(payload.email),
+    password: payload.password,
+    nickname: payload.nickname.trim(),
+    fixedCharacterId: Number(payload.character),
+    agreements: payload.agreements,
+    ...(payload.emailVerificationToken
+      ? { emailVerificationToken: payload.emailVerificationToken }
+      : {}),
+  });
+  return response.data;
 }
 
 export async function reserveSignUpNickname(payload: {

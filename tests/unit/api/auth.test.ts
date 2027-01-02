@@ -193,6 +193,7 @@ describe('auth api', () => {
       password: 'password123!',
       nickname: 'tester',
       character: '1',
+      agreements: { terms: true, privacy: true },
       emailVerificationToken: result.emailVerificationToken,
     });
     expect(apiClient.post).toHaveBeenLastCalledWith('/auth/signup', {
@@ -200,6 +201,7 @@ describe('auth api', () => {
       password: 'password123!',
       nickname: 'tester',
       fixedCharacterId: 1,
+      agreements: { terms: true, privacy: true },
       emailVerificationToken: 'short-lived-token',
     });
   });
@@ -223,13 +225,25 @@ describe('auth api', () => {
       password: 'password123!',
       nickname: 'tester',
       character: '1',
+      agreements: { terms: true, privacy: true },
     });
     expect(postSpy).toHaveBeenLastCalledWith('/auth/signup', {
       email: 'test@example.com',
       password: 'password123!',
       nickname: 'tester',
       fixedCharacterId: 1,
+      agreements: { terms: true, privacy: true },
     });
+  });
+
+  it('propagates signup network failures without a mock fallback or retry', async () => {
+    const failure = Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' });
+    const postSpy = jest.spyOn(apiClient, 'post').mockRejectedValue(failure);
+    await expect(signup({
+      email: 'test@example.com', password: 'password123!', nickname: 'tester',
+      character: '1', agreements: { terms: true, privacy: true },
+    })).rejects.toBe(failure);
+    expect(postSpy).toHaveBeenCalledTimes(1);
   });
 
   it('reserves a signup nickname with the email verification proof and parses expiry', async () => {
