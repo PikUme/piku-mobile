@@ -14,6 +14,7 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { colors } from '@/theme';
 import { routerMock } from '../../mocks/expo-router';
 import { renderWithProviders } from '../../test-utils/renderWithProviders';
+import { loginTestUser } from '../../test-utils/authSession';
 
 jest.mock('expo-constants', () => ({
   expoConfig: { version: '0.1.0' },
@@ -50,24 +51,14 @@ describe('SettingsScreen', () => {
     return screen;
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     (SecureStore as typeof SecureStore & { __reset: () => void }).__reset();
     routerMock.replace.mockClear();
     routerMock.push.mockClear();
     routerMock.back.mockClear();
     routerMock.canGoBack.mockReturnValue(true);
+    await loginTestUser();
     useNotificationStore.setState({ unreadCount: 4 });
-    useAuthStore.setState({
-      ...useAuthStore.getState(),
-      isHydrated: true,
-      isLoggedIn: true,
-      user: {
-        id: 'user-1',
-        email: 'test@gmail.com',
-        nickname: 'test',
-        avatar: '',
-      },
-    });
     (ExpoNotifications.getPermissionsAsync as jest.Mock).mockResolvedValue({
       status: 'granted',
     });
@@ -196,6 +187,7 @@ describe('SettingsScreen', () => {
   });
 
   it('logs out, clears unread count, and returns to home', async () => {
+    expect(useNotificationStore.getState().unreadCount).toBe(4);
     jest.spyOn(authApi, 'logout').mockResolvedValue({ message: '로그아웃 완료' });
     jest.spyOn(feedback, 'showConfirm').mockImplementation(
       (_title, _message, onConfirm) => {
@@ -208,7 +200,7 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('settings-logout-button')).toBeTruthy());
     fireEvent.press(screen.getByTestId('settings-logout-button'));
 
-    await waitFor(() => expect(authApi.logout).toHaveBeenCalled());
+    await waitFor(() => expect(authApi.logout).toHaveBeenCalledWith('test-refresh', undefined));
     await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/'));
     expect(useAuthStore.getState().isLoggedIn).toBe(false);
     expect(useNotificationStore.getState().unreadCount).toBe(0);
@@ -227,7 +219,7 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('settings-logout-button')).toBeTruthy());
     fireEvent.press(screen.getByTestId('settings-logout-button'));
 
-    await waitFor(() => expect(authApi.logout).toHaveBeenCalled());
+    await waitFor(() => expect(authApi.logout).toHaveBeenCalledWith('test-refresh', undefined));
     await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/'));
     expect(useAuthStore.getState().isLoggedIn).toBe(false);
     expect(useNotificationStore.getState().unreadCount).toBe(0);
@@ -241,7 +233,7 @@ it('preserves a newer login when the previous logout finishes', async () => {
   const screen = renderWithProviders(<SettingsScreen />);
   await waitFor(() => expect(screen.getByTestId('settings-logout-button')).toBeTruthy());
   fireEvent.press(screen.getByTestId('settings-logout-button'));
-  await waitFor(() => expect(remote).toHaveBeenCalled());
+  await waitFor(() => expect(remote).toHaveBeenCalledWith('test-refresh', undefined));
   const redirectsBeforeNewLogin = routerMock.replace.mock.calls.length;
   await act(async () => {
     await useAuthStore.getState().login({

@@ -72,9 +72,16 @@ describe("PushInitializer", () => {
         avatar: "",
       },
     });
-    jest
-      .spyOn(sessionStorage, "getOrCreateDeviceId")
-      .mockResolvedValue("device-123");
+    jest.spyOn(sessionStorage, "getAuthSession").mockResolvedValue({
+      user: { id: "user-1", email: "test@gmail.com", nickname: "test" },
+      tokens: {
+        tokenType: "Bearer", accessToken: "access", refreshToken: "refresh",
+        accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+      },
+      deviceId: "device-123",
+    });
+    jest.spyOn(sessionStorage, "getOrCreateDeviceId").mockResolvedValue("unrelated-device");
+    jest.spyOn(sessionStorage, "getStoredDeviceId").mockResolvedValue(null);
     jest.spyOn(pushApi, "registerPushToken").mockResolvedValue();
   });
 
@@ -93,6 +100,31 @@ describe("PushInitializer", () => {
         "device-123",
       ),
     );
+  });
+
+  it("skips push registration when the restored session has no known device", async () => {
+    const getSession = jest.mocked(sessionStorage.getAuthSession);
+    const session = await getSession();
+    getSession.mockResolvedValue({ ...session!, deviceId: undefined });
+    getSession.mockClear();
+    renderWithProviders(<PushInitializer forceEnable />);
+
+    await waitFor(() => expect(getSession).toHaveBeenCalled());
+    expect(sessionStorage.getOrCreateDeviceId).not.toHaveBeenCalled();
+    expect(pushApi.registerPushToken).not.toHaveBeenCalled();
+  });
+
+  it("uses the existing legacy device key when the session has no device ID", async () => {
+    const getSession = jest.mocked(sessionStorage.getAuthSession);
+    const session = await getSession();
+    getSession.mockResolvedValue({ ...session!, deviceId: undefined });
+    jest.mocked(sessionStorage.getStoredDeviceId).mockResolvedValue("legacy-device");
+    renderWithProviders(<PushInitializer forceEnable />);
+
+    await waitFor(() => expect(pushApi.registerPushToken).toHaveBeenCalledWith(
+      "user-1", "ExponentPushToken[test-token]", "legacy-device",
+    ));
+    expect(sessionStorage.getOrCreateDeviceId).not.toHaveBeenCalled();
   });
 
   it("increments the unread count when a foreground notification is received", async () => {

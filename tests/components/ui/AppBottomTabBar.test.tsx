@@ -9,6 +9,7 @@ import * as authApi from '@/lib/api/auth';
 import * as feedback from '@/lib/ui/feedback';
 import { useAuthStore } from '@/store/authStore';
 import { routerMock, usePathname } from '../../mocks/expo-router';
+import { loginTestUser } from '../../test-utils/authSession';
 
 jest.mock('../../../assets/bottom-nav/fox.webp', () => 101);
 jest.mock('../../../assets/bottom-nav/pencil.webp', () => 102);
@@ -191,14 +192,15 @@ describe('AppBottomTabBar', () => {
   });
 
   it('logs out locally and replaces home even when server logout fails', async () => {
-    logIn();
-    jest.spyOn(authApi, 'logout').mockRejectedValue(new Error('offline'));
+    await loginTestUser();
+    const remote = jest.spyOn(authApi, 'logout').mockRejectedValue(new Error('offline'));
     jest
       .spyOn(feedback, 'showConfirm')
       .mockImplementation((_title, _body, confirm) => confirm());
     const screen = render(<AppBottomTabBar />);
     fireEvent.press(screen.getByRole('button', { name: '더보기' }));
     fireEvent.press(screen.getByText('로그아웃'));
+    await waitFor(() => expect(remote).toHaveBeenCalledWith('test-refresh', undefined));
     await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith('/'));
     expect(useAuthStore.getState().isLoggedIn).toBe(false);
     expect(
@@ -354,7 +356,7 @@ describe('AppBottomTabBar', () => {
   });
 it('does not redirect or clear a newer login after a delayed logout', async () => {
   routerMock.replace.mockClear();
-  logIn();
+  await loginTestUser();
   let finish!: () => void;
   const remote = jest.spyOn(authApi, 'logout').mockImplementation(() =>
     new Promise((resolve) => { finish = () => resolve({ message: 'ok' }); }),
@@ -363,7 +365,7 @@ it('does not redirect or clear a newer login after a delayed logout', async () =
   const screen = render(<AppBottomTabBar />);
   fireEvent.press(screen.getByRole('button', { name: '더보기' }));
   fireEvent.press(screen.getByText('로그아웃'));
-  await waitFor(() => expect(remote).toHaveBeenCalled());
+  await waitFor(() => expect(remote).toHaveBeenCalledWith('test-refresh', undefined));
   const redirectsBeforeNewLogin = routerMock.replace.mock.calls.length;
   await act(async () => {
     await useAuthStore.getState().login({

@@ -42,6 +42,17 @@ let sessionRevision = 0;
 let tokenVersion = 0;
 // Block restoration in this process even if all secure storage writes fail.
 let restoreBlocked = false;
+// Kept only for the active login so a transient SecureStore read failure
+// cannot prevent server revocation during explicit logout.
+type LogoutCredentials = { revision: number; userId: string; refreshToken: string; deviceId?: string };
+let activeLogoutCredentials: LogoutCredentials | null = null;
+function rememberLogoutCredentials(session: AuthSession, revision: number) {
+  activeLogoutCredentials = {
+    revision, userId: session.user.id, refreshToken: session.tokens.refreshToken,
+    ...(session.deviceId ? { deviceId: session.deviceId } : {}),
+  };
+}
+
 export const getAuthTokenVersion = () => tokenVersion;
 export const getAuthSessionRevision = () => sessionRevision;
 let writes: Promise<unknown> = Promise.resolve();
@@ -74,6 +85,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (revision !== sessionRevision) return;
 
     if (session) {
+      rememberLogoutCredentials(session, revision);
       const normalizedUser = normalizeAuthUser(session.user);
       set({
         isHydrated: true,
@@ -94,6 +106,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       return;
     }
 
+    activeLogoutCredentials = null;
     if (!restoreBlocked) {
       try {
         await queueSessionWrite(async () => {
@@ -113,6 +126,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (session, isCurrent = () => true) => {
     if (!isCurrent()) return;
     const revision = ++sessionRevision;
+    activeLogoutCredentials = null;
     restoreBlocked = true;
     // The old account must stop authorizing requests before storage is written.
     set({ isLoggedIn: false, needsLogin: false, needsLogoutHome: false, user: null });
@@ -146,6 +160,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     queryClient.clear();
     useNotificationStore.setState({ unreadCount: 0 });
     restoreBlocked = false;
+    rememberLogoutCredentials({ ...session, user: normalizedUser }, revision);
     set({
       isHydrated: true,
       isLoggedIn: true,
@@ -155,19 +170,24 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
   },
   logout: async (reason) => {
+    const captured = activeLogoutCredentials?.revision === sessionRevision
+      ? activeLogoutCredentials : null;
+    activeLogoutCredentials = null;
     const revision = ++sessionRevision;
     restoreBlocked = true;
     set({ isHydrated: true, isLoggedIn: false, needsLogin: reason === 'expired',
       needsLogoutHome: reason !== 'expired', user: null });
     let storageFailed = false;
     const clearSession = queueSessionWrite(async () => {
-      let token: string | null = null;
-      let deviceId: string | undefined;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      let token: string | null = captured?.refreshToken ?? null;
+      let deviceId: string | undefined = captured?.deviceId;
+      for (let attempt = 0; captured && attempt < 2; attempt++) {
         try {
           const session = await getAuthSession();
-          token = session?.tokens.refreshToken ?? null;
-          deviceId = session?.deviceId;
+          if (session?.user.id === captured.userId) {
+            token = session.tokens.refreshToken;
+            deviceId = session.deviceId;
+          }
           break;
         } catch {
           // Retry a transient read failure before clearing the session.
@@ -211,6 +231,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   dropSession: async (isCurrent) => {
     if (!isCurrent()) return false;
     const revision = ++sessionRevision;
+    activeLogoutCredentials = null;
     await queueSessionWrite(async () => {
       if (revision === sessionRevision && isCurrent()) await clearAuthSession();
     });
@@ -240,6 +261,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       await persistAuthSession({ ...current, tokens });
       if (revision !== sessionRevision) return false;
       ++tokenVersion;
+      rememberLogoutCredentials({ ...current, tokens }, revision);
       return true;
     });
   },

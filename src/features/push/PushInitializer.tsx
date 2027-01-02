@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 
-import { getOrCreateDeviceId } from "@/lib/auth/sessionStorage";
+import { getAuthSession, getStoredDeviceId } from "@/lib/auth/sessionStorage";
 import { getMonthlyDiaries } from "@/lib/api/diaries";
 import { registerPushToken } from "@/lib/api/push";
 import {
@@ -11,7 +11,7 @@ import {
   resolveNotificationResponseRoute,
   resolvePushNotificationRoute,
 } from "@/lib/push/notifications";
-import { useAuthStore } from "@/store/authStore";
+import { getAuthSessionRevision, useAuthStore } from "@/store/authStore";
 import { useNotificationStore } from "@/store/notificationStore";
 
 interface PushInitializerProps {
@@ -109,11 +109,18 @@ export function PushInitializer({ forceEnable = false }: PushInitializerProps) {
     }
     if (initializedUserId.current === userId) return;
     let active = true;
+    const revision = getAuthSessionRevision();
     const isCurrent = () =>
       active &&
+      getAuthSessionRevision() === revision &&
       useAuthStore.getState().isLoggedIn &&
       useAuthStore.getState().user?.id === userId;
     void (async () => {
+      // Reuse the session's device, or the existing legacy device key.
+      const session = await getAuthSession();
+      if (!isCurrent() || session?.user.id !== userId) return;
+      const deviceId = session.deviceId ?? await getStoredDeviceId();
+      if (!isCurrent() || !deviceId) return;
       const status = await requestPushPermission();
       if (!isCurrent()) return;
       if (status !== "granted") {
@@ -126,8 +133,6 @@ export function PushInitializer({ forceEnable = false }: PushInitializerProps) {
         initializedUserId.current = userId;
         return;
       }
-      const deviceId = await getOrCreateDeviceId();
-      if (!isCurrent()) return;
       await registerPushToken(userId, token, deviceId);
       if (isCurrent()) initializedUserId.current = userId;
     })().catch(() => undefined);

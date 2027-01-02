@@ -219,13 +219,101 @@ it('clears the previous account when reading storage during a replacement fails'
   expect(await getAuthSession()).toBeNull();
 });
 
-it('reports missing credentials when logout cannot read storage', async () => {
+it('revokes the active session even when both logout reads fail', async () => {
   await loginForStorageFailure();
+  const get = jest.mocked(SecureStore.getItemAsync);
+  get.mockRejectedValueOnce(new Error('read failed'))
+    .mockRejectedValueOnce(new Error('read retry failed'));
+  const post = jest.spyOn(apiClient, 'post').mockResolvedValue({ data: {} });
+  const alert = jest.spyOn(feedback, 'showAlert').mockImplementation(() => {});
+  try {
+    await logoutCurrentSession();
+    expect(post).toHaveBeenCalledWith('/mobile/auth/logout', { refreshToken: 'refresh' },
+      { headers: expect.any(Object) });
+    expect(alert).not.toHaveBeenCalled();
+    expect(await getAuthSession()).toBeNull();
+  } finally {
+    post.mockRestore();
+    alert.mockRestore();
+  }
+});
+
+it('revokes only the latest login after rotation and account switching', async () => {
+  await loginForStorageFailure();
+  const old = (await getAuthSession())!;
+  const next = {
+    ...old, user: { id: 'u2', email: 'u2@example.com', nickname: 'u2' },
+    tokens: { ...old.tokens, accessToken: 'access-2', refreshToken: 'refresh-2' },
+    deviceId: 'device-2',
+  };
+  await useAuthStore.getState().login(next);
+  expect(await useAuthStore.getState().updateTokens(
+    { ...old.tokens, refreshToken: 'late-refresh' }, old.tokens.refreshToken, old.user.id,
+  )).toBe(false);
+  expect(await useAuthStore.getState().updateTokens(
+    { ...next.tokens, refreshToken: 'refresh-3' }, 'refresh-2', 'u2',
+  )).toBe(true);
   jest.mocked(SecureStore.getItemAsync)
     .mockRejectedValueOnce(new Error('read failed'))
     .mockRejectedValueOnce(new Error('read retry failed'));
-  const { refreshToken } = await useAuthStore.getState().logout();
-  await expect(requestLogout(refreshToken)).rejects.toThrow('서버 로그아웃');
+  const post = jest.spyOn(apiClient, 'post').mockResolvedValue({ data: {} });
+  try {
+    await logoutCurrentSession();
+    expect(post).toHaveBeenCalledWith('/mobile/auth/logout', { refreshToken: 'refresh-3' },
+      { headers: { 'Device-Id': 'device-2' } });
+    expect(await getAuthSession()).toBeNull();
+  } finally {
+    post.mockRestore();
+  }
+});
+
+it('uses restored credentials when logout storage reads fail', async () => {
+  await loginForStorageFailure();
+  useAuthStore.setState({ isHydrated: false, isLoggedIn: false, user: null });
+  await useAuthStore.getState().hydrateSession();
+  jest.mocked(SecureStore.getItemAsync)
+    .mockRejectedValueOnce(new Error('read failed'))
+    .mockRejectedValueOnce(new Error('read retry failed'));
+  const post = jest.spyOn(apiClient, 'post').mockResolvedValue({ data: {} });
+  try {
+    await logoutCurrentSession();
+    expect(post).toHaveBeenCalledWith('/mobile/auth/logout', { refreshToken: 'refresh' },
+      { headers: expect.any(Object) });
+  } finally {
+    post.mockRestore();
+  }
+});
+
+it('does not show an old logout failure after another account signs in', async () => {
+  await loginForStorageFailure();
+  let started!: () => void;
+  let reject!: (error: Error) => void;
+  const ready = new Promise<void>((resolve) => { started = resolve; });
+  const post = jest.spyOn(apiClient, 'post').mockImplementation(() =>
+    new Promise((_resolve, rejectRequest) => { reject = rejectRequest; started(); }),
+  );
+  const alert = jest.spyOn(feedback, 'showAlert').mockImplementation(() => {});
+  try {
+    const pending = logoutCurrentSession();
+    await ready;
+    const current = {
+      user: { id: 'u2', email: 'u2@example.com', nickname: 'u2' },
+      tokens: {
+        tokenType: 'Bearer', accessToken: 'new-access', refreshToken: 'new-refresh',
+        accessTokenExpiresAt: Date.now() + 60_000, refreshTokenExpiresAt: Date.now() + 600_000,
+      },
+      deviceId: 'device-2',
+    };
+    await useAuthStore.getState().login(current);
+    reject(new Error('network failed'));
+    await pending;
+    expect(alert).not.toHaveBeenCalled();
+    expect((await getAuthSession())?.user.id).toBe('u2');
+    expect(useAuthStore.getState().user?.id).toBe('u2');
+  } finally {
+    post.mockRestore();
+    alert.mockRestore();
+  }
 });
 
 it('removes a session when deletion reports success but leaves the value', async () => {
