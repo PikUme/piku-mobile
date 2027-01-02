@@ -2,7 +2,6 @@ import { loginTestUser } from '../../test-utils/authSession';
 import React from 'react';
 import { fireEvent, waitFor } from '@testing-library/react-native';
 
-import { HomeScreen } from '@/features/home/screens/HomeScreen';
 import {
   addCalendarMonths,
   createCalendarMonthDays,
@@ -12,6 +11,19 @@ import {
 import { buildLocalMonthlyDiaryMock } from '@/lib/api/diaries';
 import { renderWithProviders } from '../../test-utils/renderWithProviders';
 import { routerMock } from '../../mocks/expo-router';
+
+// HomeScreen captures today at module initialization. Freeze only Date so
+// asynchronous UI timers continue to run normally.
+jest.useFakeTimers({
+  doNotFake: [
+    'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate',
+    'clearImmediate', 'nextTick', 'queueMicrotask', 'performance', 'hrtime',
+  ],
+}).setSystemTime(new Date(2026, 3, 15, 12));
+const { HomeScreen } = jest.requireActual<typeof import('@/features/home/screens/HomeScreen')>(
+  '@/features/home/screens/HomeScreen',
+);
+afterAll(() => jest.useRealTimers());
 
 const USER_ID = 'user-1';
 const FIRST_FRIEND_NAME = '도리';
